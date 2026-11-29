@@ -1,0 +1,305 @@
+"""Match MediathekView titles against TMDB, fetch IMDb/RT ratings via OMDb, compute scores."""
+from __future__ import annotations
+
+import logging
+import re
+import time
+from difflib import SequenceMatcher
+
+from . import apis, db, settings
+from .apis import ApiError, QuotaExceeded
+from .classify import norm
+
+log = logging.getLogger(__name__)
+
+ACCEPT = {"film": 0.80, "doku": 0.88, "serie": 0.86}
+RETRY_UNMATCHED_DAYS = 30
+
+
+# ------------------------------------------------------------------------------- similarity
+def similarity(a: str, b: str) -> float:
+    a, b = norm(a), norm(b)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    ratio = SequenceMatcher(None, a, b).ratio()
+    ta, tb = set(a.split()), set(b.split())
+    jacc = len(ta & tb) / len(ta | tb)
+    # "der medicus" vs "medicus": the shorter title is contained as whole words in the longer one
+    contain = 0.0
+    if (f" {a} " in f" {b} " or f" {b} " in f" {a} ") and min(len(a), len(b)) >= 5:
+        contain = 0.7 + 0.25 * min(len(a), len(b)) / max(len(a), len(b))
+    return max(ratio, jacc, contain)
+
+
+def title_variants(title: str, orig: str | None) -> list[str]:
+    out = [title]
+    # "Seraphim Falls - Gnadenlose Jagd" -> also "Seraphim Falls"; "Tatort: X" -> "X"
+    for sep in (" - ", " – ", ": "):
+        if sep in title:
+            head, tail = title.split(sep, 1)
+            out += [head.strip(), tail.strip()]
+    if orig:
+        out.append(orig)
+    seen, res = set(), []
+    for t in out:
+        if t and norm(t) not in seen and len(norm(t)) >= 2:
+            seen.add(norm(t))
+            res.append(t)
+    return res
+
+
+def score_candidate(cand: dict, kind: str, names: list[str], year: int | None,
+                    minutes: int | None) -> float:
+    ctitles = [cand.get("title") or cand.get("name") or "",
+               cand.get("original_title") or cand.get("original_name") or ""]
+    sim = max(similarity(n, c) for n in names for c in ctitles if c)
+    date = cand.get("release_date") or cand.get("first_air_date") or ""
+    cyear = int(date[:4]) if date[:4].isdigit() else None
+    if kind == "tv":
+        year_score = 0.6 if not year or not cyear else (1.0 if cyear <= year else 0.3)
+    elif year and cyear:
+        diff = abs(year - cyear)
+        year_score = 1.0 if diff == 0 else 0.75 if diff == 1 else 0.3 if diff == 2 else -0.5
+    else:
+        year_score = 0.55
+    pop = min(float(cand.get("popularity") or 0), 30) / 30
+    votes = min(int(cand.get("vote_count") or 0), 200) / 200
+    s = sim * 0.72 + year_score * 0.2 + pop * 0.04 + votes * 0.04
+    if minutes and cand.get("_runtime"):
+        diff = abs(cand["_runtime"] - minutes)
+        s += 0.05 if diff <= 8 else -0.05 if diff > 25 else 0
+    return s
+
+
+def best_match(kind: str, names: list[str], year: int | None, minutes: int | None) -> tuple[dict | None, float]:
+    """kind: movie | tv. Searches all title variants, with and without year."""
+    seen: dict[int, dict] = {}
+    for q in names[:4]:
+        results = apis.tmdb_search(kind, q, year) if year and kind == "movie" else []
+        if not results:
+            results = apis.tmdb_search(kind, q)
+        for r in results[:8]:
+            seen.setdefault(r["id"], r)
+        if any(norm(r.get("title") or r.get("name") or "") == norm(q) for r in results[:3]):
+            break  # exact hit, no need for more variants
+    if not seen:
+        return None, 0.0
+    ranked = sorted(seen.values(), key=lambda c: score_candidate(c, kind, names, year, None), reverse=True)[:3]
+    if kind == "movie" and minutes:
+        for c in ranked:
+            try:
+                c["_runtime"] = apis.tmdb_details("movie", c["id"]).get("runtime")
+            except ApiError:
+                pass
+    scored = sorted(((score_candidate(c, kind, names, year, minutes), c) for c in ranked),
+                    key=lambda x: x[0], reverse=True)
+    return scored[0][1], scored[0][0]
+
+
+# ------------------------------------------------------------------------------- apply
+def apply_tmdb(media_id: int, tmdb_type: str, tmdb_id: int, status: str, score: float | None) -> None:
+    d = apis.tmdb_details(tmdb_type, tmdb_id)
+    if d.get("_not_found"):
+        raise ApiError("TMDB-Eintrag nicht gefunden")
+    imdb_id = d.get("imdb_id") or (d.get("external_ids") or {}).get("imdb_id")
+    title = d.get("title") or d.get("name")
+    orig = d.get("original_title") or d.get("original_name")
+    date = d.get("release_date") or d.get("first_air_date") or ""
+    runtime = d.get("runtime") or (d.get("episode_run_time") or [None])[0]
+    genres = "|" + "|".join(g["name"] for g in d.get("genres", [])) + "|" if d.get("genres") else ""
+    row = db.query_one("SELECT title FROM media WHERE id=?", (media_id,))
+    search = " ".join(filter(None, [norm(row["title"]), norm(title or ""), norm(orig or "")]))
+    db.execute(
+        "UPDATE media SET match_status=?, match_score=?, matched_at=?, tmdb_id=?, tmdb_type=?, imdb_id=?, "
+        "tmdb_title=?, original_title=?, overview=?, genres=?, tmdb_year=?, runtime=?, poster_path=?, "
+        "backdrop_path=?, tmdb_rating=?, search_text=?, ratings_at=NULL WHERE id=?",
+        (status, score, int(time.time()), tmdb_id, tmdb_type, imdb_id, title, orig, d.get("overview") or None,
+         genres, int(date[:4]) if date[:4].isdigit() else None, runtime, d.get("poster_path"),
+         d.get("backdrop_path"), d.get("vote_average"), search, media_id))
+    if tmdb_type == "tv":
+        map_episodes(media_id, tmdb_id, d)
+
+
+def map_episodes(media_id: int, tv_id: int, details: dict | None = None) -> int:
+    """Find TMDB season/episode numbers for our episodes by episode title."""
+    details = details or apis.tmdb_details("tv", tv_id)
+    items = db.query("SELECT id, ep_title, season, episode FROM items WHERE media_id=?", (media_id,))
+    wanted = [i for i in items if i["ep_title"]]
+    if not wanted:
+        return 0
+    index: dict[str, tuple[int, int]] = {}
+    by_num: set[tuple[int, int]] = set()
+    for s in details.get("seasons") or []:
+        sn = s.get("season_number")
+        if sn is None or not s.get("episode_count"):
+            continue
+        try:
+            season = apis.tmdb_season(tv_id, sn)
+        except ApiError:
+            continue
+        for ep in season.get("episodes") or []:
+            by_num.add((sn, ep.get("episode_number")))
+            if ep.get("name"):
+                index.setdefault(norm(ep["name"]), (sn, ep["episode_number"]))
+    mapped = 0
+    with db.tx() as conn:
+        for it in wanted:
+            key = norm(re.sub(r"\(\d+\)$", "", it["ep_title"]))
+            hit = index.get(key)
+            if not hit and len(key) >= 6:
+                best = max(index, key=lambda k: SequenceMatcher(None, key, k).ratio(), default=None)
+                if best and SequenceMatcher(None, key, best).ratio() >= 0.9:
+                    hit = index[best]
+            if hit:
+                conn.execute("UPDATE items SET tmdb_season=?, tmdb_episode=? WHERE id=?", (hit[0], hit[1], it["id"]))
+                mapped += 1
+    log.info("TMDB-Folgen zugeordnet: %d/%d (media %d)", mapped, len(wanted), media_id)
+    return mapped
+
+
+def match_media(m) -> str:
+    kind = m["kind"]
+    item = db.query_one("SELECT duration, title, ep_title FROM items WHERE media_id=? ORDER BY available DESC LIMIT 1",
+                        (m["id"],))
+    minutes = round(item["duration"] / 60) if item and item["duration"] else None
+    names = title_variants(m["title"], m["original_title"])
+    attempts = []
+    if kind == "film":
+        attempts = [("movie", names)]
+    elif kind == "doku":
+        attempts = [("movie", names), ("tv", names[:2])]
+    else:
+        attempts = [("tv", names[:2])]
+        n_items = db.query_one("SELECT COUNT(*) c FROM items WHERE media_id=?", (m["id"],))["c"]
+        if n_items == 1 and item:
+            # single entry of a "named topic" - maybe actually a film ("Servus Eddie" / "Spätes Glück")
+            attempts.append(("movie", title_variants(item["ep_title"] or item["title"], None) + names))
+
+    best, best_score, best_type = None, 0.0, None
+    for tmdb_type, qnames in attempts:
+        cand, score = best_match(tmdb_type, qnames, m["year"], minutes if tmdb_type == "movie" else None)
+        if cand and score > best_score:
+            best, best_score, best_type = cand, score, tmdb_type
+        if best_score >= 0.95:
+            break
+    threshold = ACCEPT[kind]
+    if best and best_score >= threshold:
+        apply_tmdb(m["id"], best_type, best["id"], "matched", round(best_score, 3))
+        if kind == "serie" and best_type == "movie":
+            db.execute("UPDATE media SET kind='film' WHERE id=?", (m["id"],))
+        return "matched"
+    db.execute("UPDATE media SET match_status='unmatched', match_score=?, matched_at=?, match_attempts=match_attempts+1 "
+               "WHERE id=?", (round(best_score, 3) if best else None, int(time.time()), m["id"]))
+    return "unmatched"
+
+
+def fetch_ratings(media_id: int, imdb_id: str, max_age: int | None = None) -> None:
+    data = apis.omdb_by_imdb(imdb_id, max_age=max_age)
+    r = apis.parse_omdb(data) if data.get("Response") != "False" else {}
+    db.execute("UPDATE media SET imdb_rating=?, imdb_votes=?, rt_score=?, metascore=?, ratings_at=? WHERE id=?",
+               (r.get("imdb_rating"), r.get("imdb_votes"), r.get("rt_score"), r.get("metascore"), int(time.time()),
+                media_id))
+    update_scores(media_id)
+
+
+# ------------------------------------------------------------------------------- scores
+def score_sql() -> tuple[str, dict]:
+    wi = max(float(settings.get("weight_imdb")), 0)
+    wr = max(float(settings.get("weight_rt")), 0)
+    if wi + wr == 0:
+        wi = wr = 1
+    expr = ("CASE WHEN imdb_rating IS NULL AND rt_score IS NULL THEN NULL "
+            "WHEN rt_score IS NULL THEN imdb_rating*10 "
+            "WHEN imdb_rating IS NULL THEN rt_score "
+            "ELSE (imdb_rating*10*:wi + rt_score*:wr)/(:wi+:wr) END")
+    if wi == 0:
+        expr = "CASE WHEN rt_score IS NULL THEN imdb_rating*10 ELSE rt_score END"
+    if wr == 0:
+        expr = "CASE WHEN imdb_rating IS NULL THEN rt_score ELSE imdb_rating*10 END"
+    return expr, {"wi": wi, "wr": wr}
+
+
+def update_scores(media_id: int | None = None) -> None:
+    expr, params = score_sql()
+    if media_id is None:
+        db.execute(f"UPDATE media SET score = {expr}", params)
+    else:
+        db.execute(f"UPDATE media SET score = {expr} WHERE id=:id", {**params, "id": media_id})
+
+
+# ------------------------------------------------------------------------------- job
+def run_batch(limit: int = 40, deadline: float = 120) -> dict:
+    """Match pending titles and fetch missing ratings. Returns counts; safe to call repeatedly."""
+    stats = {"matched": 0, "unmatched": 0, "errors": 0, "ratings": 0}
+    t0 = time.time()
+    if apis.tmdb_configured():
+        retry_before = int(time.time()) - RETRY_UNMATCHED_DAYS * 86400
+        rows = db.query(
+            "SELECT * FROM media WHERE available=1 AND (match_status='pending' "
+            " OR (match_status='error' AND matched_at < :now - 3600*match_attempts) "
+            " OR (match_status='unmatched' AND matched_at < :retry AND match_attempts < 4)) "
+            "ORDER BY CASE kind WHEN 'film' THEN 0 WHEN 'serie' THEN 1 ELSE 2 END, first_seen DESC LIMIT :lim",
+            {"now": int(time.time()), "retry": retry_before, "lim": limit})
+        for m in rows:
+            if time.time() - t0 > deadline:
+                break
+            try:
+                stats[match_media(m)] += 1
+            except ApiError as e:
+                if "ungültig" in str(e):
+                    log.error("%s – Abgleich pausiert", e)
+                    break
+                log.warning("Abgleich '%s' fehlgeschlagen: %s", m["title"], e)
+                db.execute("UPDATE media SET match_status='error', matched_at=?, match_attempts=match_attempts+1 "
+                           "WHERE id=?", (int(time.time()), m["id"]))
+                stats["errors"] += 1
+            except Exception:
+                log.exception("Abgleich '%s' fehlgeschlagen", m["title"])
+                db.execute("UPDATE media SET match_status='error', matched_at=?, match_attempts=match_attempts+1 "
+                           "WHERE id=?", (int(time.time()), m["id"]))
+                stats["errors"] += 1
+
+    if apis.omdb_configured():
+        refresh = int(time.time()) - int(settings.get("ratings_refresh_days")) * 86400
+        rows = db.query(
+            "SELECT id, imdb_id FROM media WHERE imdb_id IS NOT NULL AND available=1 "
+            "AND (ratings_at IS NULL OR ratings_at < ?) "
+            "ORDER BY ratings_at IS NOT NULL, CASE kind WHEN 'film' THEN 0 WHEN 'serie' THEN 1 ELSE 2 END, "
+            "first_seen DESC LIMIT ?", (refresh, limit))
+        for r in rows:
+            if time.time() - t0 > deadline:
+                break
+            try:
+                fetch_ratings(r["id"], r["imdb_id"])
+                stats["ratings"] += 1
+            except QuotaExceeded as e:
+                log.info("%s – weiter morgen", e)
+                break
+            except ApiError as e:
+                log.warning("OMDb %s: %s", r["imdb_id"], e)
+                if "ungültig" in str(e).lower() or "invalid" in str(e).lower():
+                    break
+    if any(stats.values()):
+        log.info("Abgleich: %s", stats)
+    return stats
+
+
+def manual_match(media_id: int, tmdb_type: str, tmdb_id: int) -> None:
+    apply_tmdb(media_id, tmdb_type, tmdb_id, "manual", None)
+    m = db.query_one("SELECT kind, imdb_id FROM media WHERE id=?", (media_id,))
+    if m["imdb_id"] and apis.omdb_configured():
+        try:
+            fetch_ratings(media_id, m["imdb_id"], max_age=0)
+        except ApiError as e:
+            log.warning("OMDb nach manuellem Abgleich: %s", e)
+    update_scores(media_id)
+
+
+def clear_match(media_id: int) -> None:
+    db.execute("UPDATE media SET match_status='manual', tmdb_id=NULL, tmdb_type=NULL, imdb_id=NULL, tmdb_title=NULL, "
+               "overview=NULL, genres='', tmdb_year=NULL, runtime=NULL, poster_path=NULL, backdrop_path=NULL, "
+               "tmdb_rating=NULL, imdb_rating=NULL, imdb_votes=NULL, rt_score=NULL, metascore=NULL, score=NULL "
+               "WHERE id=?", (media_id,))
+    db.execute("UPDATE items SET tmdb_season=NULL, tmdb_episode=NULL WHERE media_id=?", (media_id,))

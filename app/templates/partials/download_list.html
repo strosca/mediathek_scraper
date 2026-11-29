@@ -1,0 +1,110 @@
+{% set busy = groups.running or groups.queued %}
+<div hx-get="/downloads/list" hx-trigger="{{ 'every 2s' if busy else 'every 15s' }}, downloads-changed from:body" hx-target="#dl-list" hx-swap="innerHTML">
+{% macro label(d) -%}
+  {%- set se = d.tmdb_season if d.tmdb_season is not none else d.season -%}
+  {%- set ep = d.tmdb_episode if d.tmdb_episode is not none else d.episode -%}
+  <a class="dl-title" href="/title/{{ d.media_id }}">{{ d.media_title }}</a>
+  {%- if d.kind == 'serie' %}<span class="dl-sub">{% if se is not none and ep is not none %}S{{ '%02d'|format(se) }}E{{ '%02d'|format(ep) }} · {% endif %}{{ d.ep_title or d.item_title }}</span>{% endif -%}
+{%- endmacro %}
+{% macro thumb(d) -%}
+  {%- if d.poster_path %}<img class="dl-thumb" src="{{ d.poster_path|poster('w92') }}" alt="" loading="lazy">{% else %}<div class="dl-thumb poster-fallback mini" style="--h: {{ d.media_id|hue }}"></div>{% endif -%}
+{%- endmacro %}
+
+{% if not (groups.running or groups.queued or groups.failed or groups.done) %}
+  <div class="empty">
+    <svg><use href="#i-download"/></svg>
+    <p>Noch keine Downloads. Such dir etwas aus und tippe auf „Herunterladen“.</p>
+    <a class="btn btn-primary" href="/browse?sort=score&rated=yes">Top bewertet ansehen</a>
+  </div>
+{% endif %}
+
+{% if groups.running %}
+<section class="dl-group">
+  <h2>Läuft <span class="count">{{ groups.running|length }}</span></h2>
+  <ul class="dl-list">
+    {% for d in groups.running %}
+    <li class="dl running">
+      {{ thumb(d) }}
+      <div class="dl-main">
+        {{ label(d) }}
+        <div class="progress"><span style="width: {{ (d.progress * 100)|round(1) }}%"></span></div>
+        <div class="dl-meta">
+          <span>{{ (d.progress * 100)|round|int }}%</span>
+          {% if d.bytes_done %}<span>{{ (d.bytes_done / 1e6)|round|int }}{% if d.bytes_total %} / {{ (d.bytes_total / 1e6)|round|int }}{% endif %} MB</span>{% endif %}
+          {% if d.speed %}<span>{{ (d.speed / 1e6)|round(1) }} MB/s</span>{% endif %}
+          {% if d.quality %}<span>{{ d.quality }}</span>{% endif %}
+          {% if d.origin == 'auto' %}<span class="tag">Auto</span>{% endif %}
+        </div>
+      </div>
+      <button class="iconbtn" hx-post="/downloads/{{ d.id }}/cancel" hx-target="#dl-list" aria-label="Abbrechen" title="Abbrechen"><svg><use href="#i-x"/></svg></button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if groups.queued %}
+<section class="dl-group">
+  <h2>Warteschlange <span class="count">{{ groups.queued|length }}</span></h2>
+  <ul class="dl-list">
+    {% for d in groups.queued %}
+    <li class="dl">
+      {{ thumb(d) }}
+      <div class="dl-main">{{ label(d) }}<div class="dl-meta"><span>wartet</span>{% if d.origin == 'auto' %}<span class="tag">Auto</span>{% endif %}</div></div>
+      <button class="iconbtn" hx-post="/downloads/{{ d.id }}/cancel" hx-target="#dl-list" aria-label="Entfernen" title="Aus Warteschlange entfernen"><svg><use href="#i-x"/></svg></button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if groups.failed %}
+<section class="dl-group">
+  <h2>Fehler <span class="count err">{{ groups.failed|length }}</span></h2>
+  <ul class="dl-list">
+    {% for d in groups.failed %}
+    <li class="dl failed">
+      {{ thumb(d) }}
+      <div class="dl-main">
+        {{ label(d) }}
+        <div class="dl-error">{{ d.error }}</div>
+        <div class="dl-meta"><span>{{ d.attempts }}. Versuch</span>{% if d.finished_at %}<span>{{ d.finished_at|date('%d.%m. %H:%M') }}</span>{% endif %}</div>
+      </div>
+      <div class="dl-actions">
+        <button class="btn btn-ghost btn-sm" hx-post="/downloads/{{ d.id }}/retry" hx-target="#dl-list"><svg><use href="#i-refresh"/></svg>Erneut</button>
+        <button class="iconbtn" hx-post="/downloads/{{ d.id }}/remove" hx-target="#dl-list" aria-label="Entfernen"><svg><use href="#i-x"/></svg></button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if groups.done %}
+<section class="dl-group">
+  <header class="dl-group-head">
+    <h2>Verlauf</h2>
+    <button class="btn btn-ghost btn-sm" hx-post="/downloads/clear" hx-target="#dl-list">Verlauf leeren</button>
+  </header>
+  <ul class="dl-list">
+    {% for d in groups.done %}
+    <li class="dl {{ d.status }}">
+      {{ thumb(d) }}
+      <div class="dl-main">
+        {{ label(d) }}
+        <div class="dl-meta">
+          {% if d.status == 'done' %}<span class="ok"><svg><use href="#i-check"/></svg>In Plex</span>{% else %}<span>abgebrochen</span>{% endif %}
+          {% if d.finished_at %}<span>{{ d.finished_at|date('%d.%m. %H:%M') }}</span>{% endif %}
+          {% if d.error and d.status == 'done' %}<span>{{ d.error }}</span>{% endif %}
+        </div>
+        {% if d.status == 'done' and d.target_path %}<div class="dl-path">{{ d.target_path }}</div>{% endif %}
+      </div>
+      {% if d.status == 'cancelled' %}
+      <button class="btn btn-ghost btn-sm" hx-post="/downloads/{{ d.id }}/retry" hx-target="#dl-list"><svg><use href="#i-refresh"/></svg><span class="hide-sm">Erneut</span></button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+</div>

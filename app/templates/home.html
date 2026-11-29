@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "macros.html" import card, ratings %}
+{% block title %}Start{% endblock %}
+{% block body_class %}has-hero{% endblock %}
+{% block content %}
+
+{% if heroes %}
+<section class="hero" data-carousel>
+  <div class="hero-track">
+    {% for m in heroes %}
+    <article class="hero-slide" style="--img: url('{{ m.backdrop_path|poster('w1280') }}')">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="hero-content">
+        <span class="eyebrow">{{ 'Serie' if m.kind == 'serie' else ('Dokumentation' if m.kind == 'doku' else 'Spielfilm') }} · {{ (m.channels or '').replace(',', ', ') }}</span>
+        <h1 class="hero-title">{{ display_title(m) }}</h1>
+        <div class="hero-meta">
+          {{ ratings(m, 'md') }}
+          {% if display_year(m) %}<span>{{ display_year(m) }}</span>{% endif %}
+          {% for g in (m.genres|genres)[:3] %}<span>{{ g }}</span>{% endfor %}
+          {% if m.expires_at %}<span class="{{ 'warn' if m.expires_at|urgent }}">{{ m.expires_at|until }}</span>{% endif %}
+        </div>
+        <p class="hero-text">{{ m.overview or m.mv_description or '' }}</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/title/{{ m.id }}"><svg><use href="#i-info"/></svg>Details</a>
+          {% if not m.n_downloaded %}
+          <button class="btn btn-glass" hx-post="/title/{{ m.id }}/download" hx-target="#toasts" hx-swap="beforeend"><svg><use href="#i-download"/></svg>Herunterladen</button>
+          {% else %}
+          <span class="btn btn-glass is-done"><svg><use href="#i-check"/></svg>In Plex</span>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if heroes|length > 1 %}
+  <div class="hero-dots" role="tablist">
+    {% for m in heroes %}<button role="tab" aria-label="Slide {{ loop.index }}" class="{{ 'active' if loop.first }}"></button>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section class="welcome">
+  <div class="welcome-inner">
+    <span class="eyebrow">Mediathek → Plex</span>
+    <h1>{% if stats.total %}{{ '{:,}'.format(stats.total).replace(',', '.') }} Titel aus den Mediatheken{% else %}Willkommen{% endif %}</h1>
+    {% if not stats.total %}
+      <p>Die Filmliste wird gerade geladen und gefiltert – das dauert etwa eine Minute.</p>
+    {% elif setup_needed %}
+      <p>Für Poster, Beschreibungen und IMDb/Rotten-Tomatoes-Wertungen fehlen noch API-Keys für TMDB und OMDb.</p>
+      <a class="btn btn-primary" href="/settings#metadaten"><svg><use href="#i-settings"/></svg>API-Keys eintragen</a>
+    {% else %}
+      <p>Der Abgleich mit TMDB und OMDb läuft im Hintergrund. Bereits {{ stats.matched or 0 }} Titel zugeordnet.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<div class="rows">
+  {% for row in rows %}
+  <section class="row">
+    <header class="row-head">
+      <h2>{{ row.title }}</h2>
+      <a class="row-more" href="/browse?{{ qs(row.filters) }}">Alle <svg><use href="#i-chevron"/></svg></a>
+    </header>
+    <div class="scroller" data-scroller>
+      <button class="scroll-btn prev" aria-label="Zurück" data-dir="-1"><svg><use href="#i-chevron"/></svg></button>
+      <div class="scroller-track">
+        {% for m in row['items'] %}{{ card(m) }}{% endfor %}
+      </div>
+      <button class="scroll-btn next" aria-label="Weiter" data-dir="1"><svg><use href="#i-chevron"/></svg></button>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,7 @@
+{% from "macros.html" import card %}
+{% for m in items %}{{ card(m) }}{% endfor %}
+{% if has_more %}
+<div class="grid-more" hx-get="/browse?{{ qs(filters, page=page + 1) }}" hx-trigger="revealed" hx-swap="outerHTML" hx-target="this">
+  <i class="spinner"></i>
+</div>
+{% endif %}

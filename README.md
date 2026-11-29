@@ -1,0 +1,205 @@
+# Mediathek → Plex
+
+Selbst gehostete Web-App, um Filme, Dokumentationen und Serien aus den öffentlich-rechtlichen Mediatheken
+(Datenquelle: MediathekView-Filmliste) zu durchstöbern, nach IMDb- und Rotten-Tomatoes-Wertung zu sortieren und
+im Plex-Format in die eigene Plex-Bibliothek herunterzuladen.
+
+- Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs Handy (Bottom-Navigation, Filter als Bottom-Sheet, als Web-App installierbar)
+- Abgleich mit TMDB (Poster, Beschreibung, Genre, Jahr, IMDb-ID) und OMDb (IMDb-Wertung, Rotten Tomatoes)
+- Downloads in höchster Qualität: MP4 direkt, HLS mit ffmpeg ohne Neukodierung, Untertitel als `.de.srt`
+- Plex-Benennung, Laden über einen Temp-Ordner, danach Bibliotheks-Scan in Plex
+- Optional: automatischer Download ab einer Mindestwertung (standardmäßig aus)
+
+## Architektur
+
+```
+FastAPI (uvicorn, ein Prozess)
+├── Web: Jinja-Templates + HTMX, eigenes CSS, kein Build-Schritt
+├── Hintergrund-Jobs (asyncio, Threads für blockierende Arbeit)
+│   ├── import   – Filmliste laden (ETag), filtern, zusammenführen      (Intervall einstellbar, Standard 24 h)
+│   ├── match    – TMDB-Abgleich neuer Titel, OMDb-Wertungen                  (laufend, gedrosselt)
+│   ├── autodl   – Auto-Download nach Wertungsregeln                          (einmal täglich, Standard 06:00)
+│   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt)
+│   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich)
+├── Download-Worker (Threads, Anzahl einstellbar)
+└── SQLite (WAL) – Katalog, Settings, Download-Queue, API-Cache
+```
+
+| Modul | Aufgabe |
+|---|---|
+| `app/filmlist.py` | Download und speicherschonendes Streaming-Parsing der `Filmliste-akt.xz` |
+| `app/classify.py` | Heuristik Film/Doku/Serie, Staffel/Folge aus dem Titel, AD/DGS/Trailer entfernen |
+| `app/importer.py` | Duplikate (Sender, Qualitäten, OV) zusammenführen, in SQLite schreiben |
+| `app/matcher.py`, `app/apis.py` | TMDB/OMDb mit Cache und Tageslimit, Score-Berechnung, manuelle Korrektur |
+| `app/expiry.py` | Ablaufdaten von den Sender-Seiten/APIs |
+| `app/downloader.py`, `app/naming.py`, `app/subtitles.py` | Queue, HTTP/ffmpeg, Plex-Namen, TTML/VTT → SRT |
+| `app/plex.py` | Partieller Bibliotheks-Scan nach dem Download |
+| `app/autodl.py` | Regeln für automatische Downloads |
+| `app/web.py`, `app/templates`, `app/static` | Oberfläche |
+
+### Warum die Filmliste und nicht die API von mediathekviewweb.de?
+
+Beides wurde geprüft. Die Filmliste (≈ 77 MB xz, ≈ 716 000 Einträge) lädt in Sekunden, wird in ≈ 25 s komplett
+offline gefiltert und enthält alles in einem Rutsch. Die MVW-API ist paginiert, liefert dieselben Felder, bräuchte für
+einen vollständigen Katalog aber Zehntausende Anfragen und hängt von einem Drittdienst ohne Garantien ab. Die
+Filmlisten-URL ist in den Einstellungen änderbar (z. B. für einen Mirror).
+
+Weder Filmliste noch MVW-API enthalten ein Ablaufdatum. Es wird deshalb im Hintergrund von den Sendern geholt
+(ARD-API `availableTo`, ZDF/3sat JSON-LD `expires`, ARTE-Player-API, SRF/ORF/KiKA über die Seiten). Bei
+Einträgen, deren Seite nicht mehr existiert (häufig bei alten 3sat-Links), bleibt es "unbekannt".
+
+### Filterung (Ergebnis mit der echten Liste vom 29.11.2026)
+
+716 253 Einträge → 55 000 Kandidaten → **≈ 15 300 Titel** (≈ 2 400 Filme, 9 700 Dokus, 3 200 Serien mit 45 000 Folgen).
+
+- Dauer: Filme ab 60 min, Folgen ab 20 min, Dokus ab 40 min (einstellbar)
+- Immer raus: Audiodeskription, Gebärdensprache, Trailer/Teaser, Klare Sprache
+- Themen-Ausschlussliste (Nachrichten, Magazine, Talk, Sport …) – als Regex-Liste in den Einstellungen editierbar
+- Sender ein/aus (fremdsprachige ARTE-Kanäle sind standardmäßig aus)
+- Originalfassungen/UT-Varianten werden behalten, beim Download aber nach der deutschen Fassung priorisiert
+- Krimireihen wie Tatort, Polizeiruf, "Der Usedom-Krimi" werden als Serie geführt (wie bei TMDB/Plex)
+- Episoden: `(S01/E05)`, `Staffel 2, Folge 4`, `(3/6)`, `Folge 12`, `Donna Leon (11) – Titel`; ohne Nummer werden
+  Folgen über ihren Titel gegen die TMDB-Episodenliste abgeglichen
+
+## Installation auf Debian 12/13
+
+```bash
+git clone <repo> mediathek-plex && cd mediathek-plex
+sudo ./deploy/install.sh                     # optional: MEDIA_GROUP=plex PORT=8765
+```
+
+Das Skript
+1. installiert `python3-venv`, `ffmpeg`, `sqlite3`,
+2. legt den Systembenutzer `mediathek` und die Gruppe `media` an (der Plex-Benutzer wird, falls vorhanden, ebenfalls Mitglied),
+3. kopiert das Programm nach `/opt/mediathek-plex`, legt dort ein venv an,
+4. schreibt `/etc/mediathek-plex/config.toml` (Port, Datenordner `/var/lib/mediathek-plex`),
+5. richtet `mediathek-plex.service` ein und startet ihn.
+
+Danach die Plex-Ordner für die Gruppe beschreibbar machen (Pfade anpassen):
+
+```bash
+sudo chgrp -R media /srv/media/Filme /srv/media/Serien
+sudo chmod -R g+rwX /srv/media/Filme /srv/media/Serien
+sudo find /srv/media/Filme /srv/media/Serien -type d -exec chmod g+s {} +
+```
+
+Im Browser öffnen: `http://<server-ip>:8765` → **Einstellungen**:
+
+- **Bibliothek**: Ordner für Filme und Serien (jeweils getrennte Plex-Bibliotheken vom Typ "Filme" bzw. "Serien")
+  und Temp-Ordner. Neben jedem Feld steht sofort, ob der Pfad existiert und beschreibbar ist; fehlende Ordner lassen
+  sich per Klick anlegen. Der Temp-Ordner sollte auf demselben Dateisystem liegen wie die Bibliothek (dann ist das
+  Verschieben ein schnelles Umbenennen).
+- **Metadaten**: TMDB-Key (themoviedb.org → Einstellungen → API, v3-Key oder v4-Token) und OMDb-Key (omdbapi.com).
+  Mit "Testen" prüfen.
+- **Plex** (optional): URL, z. B. `http://127.0.0.1:32400`, und Token
+  ([so findet man ihn](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)).
+  "Verbindung testen" zeigt die Bibliotheken samt Ordnern an.
+
+### Konfigurationsdatei
+
+`/etc/mediathek-plex/config.toml` (Entwicklung: `config.toml` im Projektordner, Vorlage `config.example.toml`):
+
+```toml
+[server]
+host = "0.0.0.0"
+port = 8765
+allowed_networks = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"]
+
+[app]
+data_dir = "/var/lib/mediathek-plex"
+log_level = "INFO"
+```
+
+Anfragen von außerhalb `allowed_networks` werden mit 403 abgelehnt. Zusätzlich lässt sich unter
+Einstellungen → Zugang ein Passwort setzen (scrypt-Hash in der DB, Session-Cookie 30 Tage).
+Hinter einem Reverse-Proxy sieht die App nur dessen IP – dann den Proxy absichern.
+
+## Bedienung
+
+- **Start**: Hero-Karussell und Reihen. "Alle" öffnet die Reihe als filterbares Grid.
+- **Entdecken**: Suche, Typ (Film/Doku/Serie), Sortierung (kombiniert, IMDb, RT, neu, Ausstrahlung, läuft bald ab,
+  Jahr, Titel) und Filter (Sender, Genre, Jahr, Mindestwertung, bewertet/unbewertet, in Plex).
+- **Detailseite**: Wertungen, Verfügbarkeit, Qualität, Herunterladen. Bei Serien Folgen nach Staffeln, einzeln oder
+  "Alle Folgen herunterladen". Unter **TMDB-Zuordnung** lässt sich ein falscher oder fehlender Treffer per Suche
+  korrigieren, entfernen oder neu automatisch abgleichen. Manuelle Entscheidungen überschreibt der Hintergrundabgleich nicht.
+- **Downloads**: laufend (Fortschritt, Geschwindigkeit, Abbrechen), Warteschlange, Fehler (erneut versuchen;
+  HTTP-Downloads werden fortgesetzt), Verlauf.
+- **Auto-Download** (Einstellungen): läuft einmal täglich zur eingestellten Uhrzeit (Standard 06:00; war der Server
+  aus, wird der Lauf beim Start nachgeholt). Für Filme/Dokus/Serien ab IMDb-Wert X und/oder RT-Wert Y, mit
+  Mindeststimmen und maximaler Anzahl Titel pro Tag. Jeder Titel wird nur einmal eingereiht. Bei Serien werden alle
+  verfügbaren Folgen geladen. Unter Status → "Auto-Download → Jetzt starten" lässt er sich sofort testen.
+
+### Ranking
+
+`Score = (IMDb × 10 × w_imdb + RT × w_rt) / (w_imdb + w_rt)`. Fehlt eine der beiden Wertungen, zählt die andere allein.
+Die Reihe "Top bewertet" berücksichtigt nur Titel mit einer Mindestanzahl an IMDb-Stimmen (einstellbar).
+
+### API-Limits
+
+Alle TMDB/OMDb-Antworten werden in SQLite gecacht (TMDB 7 Tage, OMDb = Auffrischintervall der Wertungen, Standard 30 Tage).
+OMDb-Anfragen werden pro Tag gezählt und bei 950 gestoppt (einstellbar). Abgeglichen werden nur neue Titel,
+zuerst Filme, dann Serien, dann Dokus. Titel ohne sicheren Treffer werden nach 30 Tagen erneut versucht (max. 4×).
+
+### Plex-Format
+
+```
+<Filme>/Titel (Jahr)/Titel (Jahr).mp4
+<Filme>/Titel (Jahr)/Titel (Jahr).de.srt
+<Serien>/Serie/Season 01/Serie - s01e03 - Folgentitel.mp4
+<Serien>/Serie/Season 2026/Serie - 2026-11-29 - Folgentitel.mp4     (ohne Staffel/Folge)
+```
+
+Titel und Jahr kommen von TMDB, sonst aus MediathekView. Dateien entstehen im Temp-Ordner, werden als versteckte
+`.name.part` in den Zielordner verschoben und dann atomar umbenannt. Plex sieht also nie halbe Dateien. Gelöscht man
+eine Datei in Plex, merkt die tägliche Wartung das und der Titel gilt wieder als "nicht in Plex".
+
+## Update
+
+```bash
+cd mediathek-plex && git pull
+sudo ./deploy/update.sh        # macht vorher ein DB-Backup, kopiert, installiert Abhängigkeiten, startet neu
+```
+
+## Backup und Wiederherstellung
+
+Alles Wichtige steckt in einer Datei: `/var/lib/mediathek-plex/mediathek.db` (Settings, API-Keys, Katalog, Zuordnungen,
+Download-Verlauf). Die Filmliste und der API-Cache lassen sich jederzeit neu laden.
+
+```bash
+sudo /opt/mediathek-plex/deploy/backup.sh          # Online-Backup (sqlite3 .backup), gzip, behält die letzten 14
+# täglich per cron:
+echo '30 4 * * * root /opt/mediathek-plex/deploy/backup.sh' | sudo tee /etc/cron.d/mediathek-plex-backup
+
+# Wiederherstellen
+sudo systemctl stop mediathek-plex
+gunzip -c /var/lib/mediathek-plex/backups/mediathek-YYYYmmdd-HHMMSS.db.gz | sudo tee /var/lib/mediathek-plex/mediathek.db >/dev/null
+sudo rm -f /var/lib/mediathek-plex/mediathek.db-wal /var/lib/mediathek-plex/mediathek.db-shm
+sudo chown mediathek: /var/lib/mediathek-plex/mediathek.db
+sudo systemctl start mediathek-plex
+```
+
+## Logs und Fehlersuche
+
+```bash
+journalctl -u mediathek-plex -f
+tail -f /var/lib/mediathek-plex/logs/mediathek.log       # rotiert, 5 × 5 MB
+```
+
+Unter Einstellungen → Status stehen Katalogzahlen, der letzte Import und alle Jobs mit "Jetzt starten".
+
+- *Ordner nicht beschreibbar*: Gruppenrechte prüfen (`sudo -u mediathek touch /srv/media/Filme/x`).
+- *HLS-Downloads schlagen fehl*: `ffmpeg -version`; manche Streams sind geo-gesperrt (Spalte "Geo" in den technischen Details).
+- *Plex-Scan passiert nicht*: Der Zielpfad muss in einem Plex-Bibliotheksordner liegen (gleicher Pfad wie in Plex).
+
+## Entwicklung (Windows/Linux)
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt pytest      # Linux: .venv/bin/pip
+cp config.example.toml config.toml                        # data_dir = "data"
+.venv/Scripts/python -m app                               # http://127.0.0.1:8765
+.venv/Scripts/python -m pytest -q
+```
+
+Unter Windows zeigen die Standardpfade auf `data/library/...`. Auf dem Debian-Server werden sie in den
+Einstellungen auf die echten Plex-Ordner gesetzt. `MEDIATHEK_NO_JOBS=1` startet die Oberfläche ohne Hintergrundjobs.

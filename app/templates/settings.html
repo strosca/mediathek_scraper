@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+{% macro path_field(name, label, hint) -%}
+  <div class="field">
+    <label for="f-{{ name }}">{{ label }}</label>
+    <div class="input-action">
+      <input id="f-{{ name }}" name="{{ name }}" value="{{ s[name] }}" spellcheck="false" autocomplete="off"
+             hx-post="/settings/check-path" hx-trigger="change, keyup changed delay:600ms" hx-vals='js:{path: document.getElementById("f-{{ name }}").value}'
+             hx-target="#chk-{{ name }}">
+    </div>
+    <div id="chk-{{ name }}">{% with ok=checks[name][0], why=checks[name][1], path=s[name] %}{% include "partials/path_check.html" %}{% endwith %}</div>
+    {% if hint %}<small class="hint">{{ hint }}</small>{% endif %}
+  </div>
+{%- endmacro %}
+
+<div class="page settings">
+  <header class="page-head">
+    <h1>Einstellungen</h1>
+    <p class="muted">Alles wird in der Datenbank gespeichert. Server-Port und Datenordner stehen in <code>config.toml</code>.</p>
+  </header>
+
+  <nav class="settings-nav" aria-label="Bereiche">
+    <a href="#bibliothek">Bibliothek</a><a href="#metadaten">Metadaten</a><a href="#ranking">Ranking</a>
+    <a href="#downloads">Downloads</a><a href="#auto">Auto-Download</a><a href="#quellen">Quellen &amp; Filter</a>
+    <a href="#plex">Plex</a><a href="#zugang">Zugang</a><a href="#status">Status</a>
+  </nav>
+
+  <form method="post" action="/settings" class="settings-form" id="settings-form">
+    <section class="card-section" id="bibliothek">
+      <h2>Bibliothek</h2>
+      <p class="muted small">Ziel-Ordner deiner Plex-Bibliotheken. Der Dienst-Benutzer braucht Schreibrechte.</p>
+      {{ path_field('movies_dir', 'Filme (und Dokus)', 'z. B. /srv/media/Filme – Plex-Bibliothek vom Typ „Filme“') }}
+      {{ path_field('series_dir', 'Serien', 'z. B. /srv/media/Serien – Plex-Bibliothek vom Typ „Serien“') }}
+      {{ path_field('temp_dir', 'Temporärer Download-Ordner', 'Unfertige Dateien landen hier, damit Plex keine halben Dateien sieht.') }}
+    </section>
+
+    <section class="card-section" id="metadaten">
+      <h2>Metadaten &amp; Wertungen</h2>
+      <div class="field">
+        <label for="f-tmdb">TMDB API-Key <small class="muted">(v3-Key oder v4-Token)</small></label>
+        <div class="input-action">
+          <input id="f-tmdb" name="tmdb_api_key" value="{{ s.tmdb_api_key }}" type="password" autocomplete="off" spellcheck="false" data-reveal>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/test/tmdb" hx-vals='js:{key: document.getElementById("f-tmdb").value}' hx-target="#t-tmdb">Testen</button>
+        </div>
+        <div id="t-tmdb"></div>
+        <small class="hint">Kostenlos unter themoviedb.org → Einstellungen → API.</small>
+      </div>
+      <div class="field">
+        <label for="f-omdb">OMDb API-Key</label>
+        <div class="input-action">
+          <input id="f-omdb" name="omdb_api_key" value="{{ s.omdb_api_key }}" type="password" autocomplete="off" spellcheck="false" data-reveal>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/test/omdb" hx-vals='js:{key: document.getElementById("f-omdb").value}' hx-target="#t-omdb">Testen</button>
+        </div>
+        <div id="t-omdb"></div>
+        <small class="hint">omdbapi.com – kostenlos 1000 Anfragen/Tag. Heute verbraucht: <b>{{ omdb_used if omdb_used < 100000 else 'Limit erreicht' }}</b></small>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="f-odl">OMDb-Anfragen pro Tag (max.)</label><input id="f-odl" type="number" name="omdb_daily_limit" min="10" max="100000" value="{{ s.omdb_daily_limit }}"></div>
+        <div class="field"><label for="f-rrd">Wertungen auffrischen nach (Tagen)</label><input id="f-rrd" type="number" name="ratings_refresh_days" min="1" max="365" value="{{ s.ratings_refresh_days }}"></div>
+      </div>
+    </section>
+
+    <section class="card-section" id="ranking">
+      <h2>Ranking</h2>
+      <p class="muted small">Kombinierter Score (0–100) aus IMDb (×10) und Rotten Tomatoes. Fehlt eine Wertung, zählt die andere allein.</p>
+      <div class="weights" data-weights>
+        <div class="field">
+          <label for="f-wi">Gewicht IMDb <output>{{ s.weight_imdb }}</output></label>
+          <input id="f-wi" type="range" name="weight_imdb" min="0" max="100" step="5" value="{{ s.weight_imdb }}" data-output>
+        </div>
+        <div class="field">
+          <label for="f-wr">Gewicht Rotten Tomatoes <output>{{ s.weight_rt }}</output></label>
+          <input id="f-wr" type="range" name="weight_rt" min="0" max="100" step="5" value="{{ s.weight_rt }}" data-output>
+        </div>
+        <div class="weight-bar"><span class="wb-imdb" style="flex: {{ s.weight_imdb or 0.01 }}">IMDb</span><span class="wb-rt" style="flex: {{ s.weight_rt or 0.01 }}">RT</span></div>
+      </div>
+      <div class="field">
+        <label for="f-mvt">Mindestanzahl IMDb-Stimmen für „Top bewertet“</label>
+        <input id="f-mvt" type="number" name="min_votes_top" min="0" max="100000" value="{{ s.min_votes_top }}">
+        <small class="hint">Verhindert, dass Titel mit 12 Stimmen und 9,5 die Reihe dominieren.</small>
+      </div>
+    </section>
+
+    <section class="card-section" id="downloads">
+      <h2>Downloads</h2>
+      <div class="field">
+        <label>Bevorzugte Qualität</label>
+        <div class="seg">
+          {% for k, l in [('hd', '1080p (beste)'), ('sd', 'SD ≈ 540p'), ('low', 'Klein ≈ 360p')] %}
+          <label><input type="radio" name="quality" value="{{ k }}" {{ 'checked' if (s.quality or 'hd') == k }}><span>{{ l }}</span></label>
+          {% endfor %}
+        </div>
+        <small class="hint">Standard: 1080p. Gibt es die nicht, wird die höchste vorhandene Stufe genommen
+          (HD vor SD vor klein). Bei HLS-Streams wird die beste Variante bis 1080p gewählt, bevorzugt H.264.
+          Die tatsächliche Auflösung steht nach dem Download in der Liste.</small>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="f-mcd">Gleichzeitige Downloads</label><input id="f-mcd" type="number" name="max_concurrent_downloads" min="1" max="8" value="{{ s.max_concurrent_downloads }}"></div>
+        <div class="field switch-field">
+          <label class="switch"><input type="checkbox" name="download_subtitles" {{ 'checked' if s.download_subtitles }}><span class="switch-ui"></span><span>Untertitel als <code>.de.srt</code> speichern</span></label>
+        </div>
+      </div>
+      <p class="small muted">ffmpeg: {% if ffmpeg %}<code>{{ ffmpeg }}</code>{% else %}<b class="warn">nicht gefunden</b> – für HLS-Streams nötig{% endif %}</p>
+    </section>
+
+    <section class="card-section" id="auto">
+      <div class="section-title-row">
+        <h2>Automatisch herunterladen</h2>
+        <label class="switch"><input type="checkbox" name="ad_enabled" {{ 'checked' if s.auto_download.enabled }} data-toggle-target="#ad-body"><span class="switch-ui"></span><span class="sr-only">Aktiv</span></label>
+      </div>
+      <p class="muted small">Einmal am Tag werden Titel ab einer bestimmten Wertung automatisch in die Warteschlange gestellt. Standardmäßig aus.</p>
+      <div id="ad-body" class="{{ '' if s.auto_download.enabled else 'is-off' }}">
+        <div class="field">
+          <label>Für</label>
+          <div class="checks">
+            {% for k, l in kinds.items() %}
+            <label class="check-chip"><input type="checkbox" name="ad_kinds" value="{{ k }}" {{ 'checked' if k in s.auto_download.kinds }}><span>{{ l }}</span></label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-adi">IMDb ab <small class="muted">(0 = egal)</small></label><input id="f-adi" type="number" step="0.1" min="0" max="10" name="ad_min_imdb" value="{{ s.auto_download.min_imdb }}"></div>
+          <div class="field"><label for="f-adr">Rotten Tomatoes ab % <small class="muted">(0 = egal)</small></label><input id="f-adr" type="number" step="1" min="0" max="100" name="ad_min_rt" value="{{ s.auto_download.min_rt }}"></div>
+        </div>
+        <div class="field">
+          <label>Verknüpfung</label>
+          <div class="seg seg-sm">
+            <label><input type="radio" name="ad_mode" value="any" {{ 'checked' if s.auto_download.mode != 'all' }}><span>Eine Bedingung reicht</span></label>
+            <label><input type="radio" name="ad_mode" value="all" {{ 'checked' if s.auto_download.mode == 'all' }}><span>Alle Bedingungen</span></label>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-adv">Mindestens IMDb-Stimmen</label><input id="f-adv" type="number" min="0" name="ad_min_votes" value="{{ s.auto_download.min_votes }}"></div>
+          <div class="field"><label for="f-adm">Max. Titel pro Tag</label><input id="f-adm" type="number" min="1" max="100" name="ad_max_per_run" value="{{ s.auto_download.max_per_run }}"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="f-adt">Täglich prüfen um</label><input id="f-adt" type="time" name="ad_time" value="{{ s.auto_download.time or '06:00' }}"></div>
+          <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
+        </div>
+        <p class="small"><svg class="ico-inline"><use href="#i-info"/></svg> Mit den gespeicherten Regeln kämen aktuell <b>{{ autodl_preview }}{% if autodl_preview >= 500 %}+{% endif %}</b> Titel in Frage. Bei Serien werden alle verfügbaren Folgen geladen.</p>
+      </div>
+    </section>
+
+    <section class="card-section" id="quellen">
+      <h2>Quellen &amp; Filter</h2>
+      <div class="field">
+        <label>Sender</label>
+        <input type="hidden" name="channels_present" value="1">
+        <div class="checks">
+          {% for c in all_channels %}
+          <input type="hidden" name="all_channels" value="{{ c }}">
+          <label class="check-chip"><input type="checkbox" name="channels" value="{{ c }}" {{ 'checked' if c not in s.disabled_channels }}><span>{{ c }}</span></label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="field-row three">
+        <div class="field"><label for="f-mf">Filme ab (Min.)</label><input id="f-mf" type="number" min="1" name="min_film_minutes" value="{{ s.min_film_minutes }}"></div>
+        <div class="field"><label for="f-me">Folgen ab (Min.)</label><input id="f-me" type="number" min="1" name="min_episode_minutes" value="{{ s.min_episode_minutes }}"></div>
+        <div class="field"><label for="f-md">Dokus ab (Min.)</label><input id="f-md" type="number" min="1" name="min_doku_minutes" value="{{ s.min_doku_minutes }}"></div>
+      </div>
+      <div class="field">
+        <label for="f-int">Filmliste aktualisieren alle (Stunden)</label>
+        <input id="f-int" type="number" min="1" max="168" step="1" name="update_interval_hours" value="{{ s.update_interval_hours|int }}">
+      </div>
+      <details class="disclosure">
+        <summary>Ausgeschlossene Themen ({{ s.exclude_topics|length }} Muster)</summary>
+        <div class="field">
+          <textarea name="exclude_topics" rows="10" spellcheck="false">{{ s.exclude_topics|join('\n') }}</textarea>
+          <small class="hint">Ein regulärer Ausdruck pro Zeile, verglichen mit dem Feld „Thema“ (ohne Groß/Kleinschreibung). Audiodeskription, Gebärdensprache und Trailer werden immer entfernt.</small>
+        </div>
+      </details>
+      <div class="field">
+        <label for="f-url">Filmlisten-URL</label>
+        <input id="f-url" name="filmlist_url" value="{{ s.filmlist_url }}" spellcheck="false">
+      </div>
+    </section>
+
+    <section class="card-section" id="plex">
+      <h2>Plex <small class="muted">(optional)</small></h2>
+      <p class="muted small">Nach jedem Download wird der passende Bibliotheksordner neu gescannt.</p>
+      <div class="field-row">
+        <div class="field"><label for="f-purl">Plex-URL</label><input id="f-purl" name="plex_url" value="{{ s.plex_url }}" placeholder="http://127.0.0.1:32400" spellcheck="false"></div>
+        <div class="field"><label for="f-ptok">Plex-Token</label><input id="f-ptok" name="plex_token" value="{{ s.plex_token }}" type="password" autocomplete="off" data-reveal></div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/test/plex" hx-vals='js:{url: document.getElementById("f-purl").value, token: document.getElementById("f-ptok").value}' hx-target="#t-plex">Verbindung testen</button>
+      <div id="t-plex"></div>
+    </section>
+
+    <div class="savebar">
+      <span class="muted small hide-sm">Änderungen werden erst beim Speichern übernommen.</span>
+      <button class="btn btn-primary btn-lg" type="submit"><svg><use href="#i-check"/></svg>Speichern</button>
+    </div>
+  </form>
+
+  <section class="card-section" id="zugang">
+    <h2>Zugang</h2>
+    <p class="muted small">Die Seite ist nur aus dem lokalen Netz erreichbar. Optional zusätzlich mit Passwort.
+      Status: <b>{{ 'Login aktiv' if auth_enabled else 'kein Passwort' }}</b></p>
+    <form method="post" action="/settings/password" class="field-row">
+      <div class="field"><label for="f-pw">Neues Passwort</label><input id="f-pw" type="password" name="password" autocomplete="new-password" placeholder="leer = Login aus"></div>
+      <div class="field"><label for="f-pw2">Wiederholen</label><input id="f-pw2" type="password" name="password2" autocomplete="new-password"></div>
+      <div class="field field-end"><button class="btn btn-ghost">Passwort setzen</button></div>
+    </form>
+    {% if auth_enabled %}<form method="post" action="/logout"><button class="btn btn-ghost btn-sm">Abmelden</button></form>{% endif %}
+  </section>
+
+  <section class="card-section" id="status">
+    <h2>Status</h2>
+    <div class="stats">
+      <div><b>{{ '{:,}'.format(stats.total or 0).replace(',', '.') }}</b><span>Titel</span></div>
+      <div><b>{{ stats.films or 0 }}</b><span>Filme</span></div>
+      <div><b>{{ stats.serien or 0 }}</b><span>Serien</span></div>
+      <div><b>{{ stats.dokus or 0 }}</b><span>Dokus</span></div>
+      <div><b>{{ stats.matched or 0 }}</b><span>TMDB-Treffer</span></div>
+      <div><b>{{ stats.rated or 0 }}</b><span>bewertet</span></div>
+      <div><b>{{ stats.pending or 0 }}</b><span>Abgleich offen</span></div>
+      <div><b>{{ stats.expiry_known or 0 }}</b><span>Ablaufdaten</span></div>
+    </div>
+    <p class="small muted">Letzter Import: {{ last_import|int|date('%d.%m.%Y %H:%M') if last_import else 'noch nie' }}{% if last_import_stats %} · <code>{{ last_import_stats }}</code>{% endif %}</p>
+    <div id="jobs" hx-get="/jobs" hx-trigger="every 4s" hx-swap="innerHTML">{% include "partials/jobs.html" %}</div>
+  </section>
+</div>
+{% endblock %}

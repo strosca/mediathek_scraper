@@ -1,0 +1,17 @@
+<div class="results-head">
+  <span>{{ '{:,}'.format(total).replace(',', '.') }} {{ 'Titel' }}</span>
+  {% if filters.genre %}<span class="pill">{{ filters.genre }}</span>{% endif %}
+  {% if filters.channel %}<span class="pill">{{ filters.channel }}</span>{% endif %}
+  {% if filters.expiring %}<span class="pill">läuft bald ab</span>{% endif %}
+</div>
+{% if items %}
+<div class="grid">
+  {% include "partials/grid_page.html" %}
+</div>
+{% else %}
+<div class="empty">
+  <svg><use href="#i-search"/></svg>
+  <p>Nichts gefunden.</p>
+  <a class="btn btn-ghost" href="/browse">Filter zurücksetzen</a>
+</div>
+{% endif %}

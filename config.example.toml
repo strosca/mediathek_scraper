@@ -1,0 +1,14 @@
+# Copy to config.toml and adjust. Everything else is configured in the web UI (Settings).
+
+[server]
+# 0.0.0.0 = reachable from the LAN. Access is additionally restricted to the networks below.
+host = "0.0.0.0"
+port = 8765
+# Clients outside these networks get "403". Remove entries to tighten, set [] to disable the check.
+allowed_networks = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10"]
+
+[app]
+# Database, film list cache and logs. Relative paths are relative to the project folder.
+# On the Debian server: data_dir = "/var/lib/mediathek-plex"
+data_dir = "data"
+log_level = "INFO"

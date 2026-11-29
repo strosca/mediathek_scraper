@@ -1,0 +1,6 @@
+<div class="path-check {{ 'ok' if ok else 'bad' }}">
+  <svg><use href="#{{ 'i-check' if ok else 'i-x' }}"/></svg><span>{{ why }}</span>
+  {% if not ok and why == 'Ordner existiert nicht' and path %}
+  <button type="button" class="link-btn" hx-post="/settings/mkdir" hx-vals='{"path": {{ path|tojson }}}' hx-target="closest div[id^=chk-]">Ordner anlegen</button>
+  {% endif %}
+</div>

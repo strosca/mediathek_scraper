@@ -1,0 +1,10 @@
+{% if it.downloaded_path %}
+  <span class="ep-state done" title="{{ it.downloaded_path }}"><svg><use href="#i-check"/></svg><span class="hide-sm">In Plex</span></span>
+{% elif it.dl_status in ('queued', 'running') %}
+  <a class="ep-state busy" href="/downloads" title="In der Warteschlange"><i class="spinner"></i>{% if it.dl_status == 'running' and it.dl_progress %}<span class="hide-sm">{{ (it.dl_progress * 100)|round|int }}%</span>{% endif %}</a>
+{% elif it.available %}
+  <button class="iconbtn ep-dl {{ 'failed' if it.dl_status == 'failed' }}" hx-post="/item/{{ it.id }}/download" hx-target="#item-{{ it.id }}" hx-swap="innerHTML"
+          aria-label="Folge herunterladen" title="{{ 'Erneut versuchen' if it.dl_status == 'failed' else 'Herunterladen' }}">
+    <svg><use href="#{{ 'i-refresh' if it.dl_status == 'failed' else 'i-download' }}"/></svg>
+  </button>
+{% endif %}

@@ -1,0 +1,58 @@
+{% macro ratings(m, size='sm') -%}
+  {%- if m.imdb_rating -%}
+    <span class="rt-badge imdb {{ size }}" title="IMDb {{ m.imdb_rating }}{% if m.imdb_votes %} · {{ '{:,}'.format(m.imdb_votes).replace(',', '.') }} Stimmen{% endif %}"><b>IMDb</b>{{ '%.1f'|format(m.imdb_rating) }}</span>
+  {%- endif -%}
+  {%- if m.rt_score is not none -%}
+    <span class="rt-badge tomato {{ size }}" title="Rotten Tomatoes {{ m.rt_score }}%"><svg><use href="#{{ 'i-tomato' if m.rt_score >= 60 else 'i-splat' }}"/></svg>{{ m.rt_score }}%</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro score_pill(m) -%}
+  {%- if m.score is not none -%}
+    {%- set s = m.score|round|int -%}
+    <span class="score-pill {{ 'hi' if s >= 75 else ('mid' if s >= 60 else 'lo') }}" title="Kombinierte Wertung">{{ s }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro poster(m, size='w342', cls='') -%}
+  {%- if m.poster_path -%}
+    <img class="poster-img {{ cls }}" src="{{ m.poster_path|poster(size) }}" alt="" loading="lazy" decoding="async">
+  {%- else -%}
+    <div class="poster-fallback {{ cls }}" style="--h: {{ m.id|hue }}">
+      <span class="pf-kind">{{ 'Serie' if m.kind == 'serie' else ('Doku' if m.kind == 'doku' else 'Film') }}</span>
+      <span class="pf-title">{{ display_title(m) }}</span>
+      <span class="pf-ch">{{ (m.channels or '').split(',')[0] }}</span>
+    </div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro card(m) -%}
+<a class="card" href="/title/{{ m.id }}">
+  <div class="card-poster">
+    {{ poster(m) }}
+    <div class="card-badges">
+      {% if m.n_downloaded and (m.kind != 'serie' or m.n_downloaded >= m.n_items) %}
+        <span class="chip chip-plex"><svg><use href="#i-check"/></svg>In Plex</span>
+      {% elif m.n_downloaded %}
+        <span class="chip chip-plex">{{ m.n_downloaded }}/{{ m.n_items }}</span>
+      {% elif m.n_active %}
+        <span class="chip chip-busy"><i class="spinner"></i>Lädt</span>
+      {% endif %}
+      {{ score_pill(m) }}
+    </div>
+    {% if m.expires_at and m.expires_at|urgent %}
+      <span class="card-expiry"><svg><use href="#i-clock"/></svg>{{ m.expires_at|until }}</span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    <div class="card-title">{{ display_title(m) }}</div>
+    <div class="card-meta">
+      {%- if display_year(m) %}<span>{{ display_year(m) }}</span>{% endif -%}
+      {%- if m.kind == 'serie' %}<span>{{ m.n_items }} {{ 'Folge' if m.n_items == 1 else 'Folgen' }}</span>{% endif -%}
+      {%- if m.imdb_rating %}<span class="m-imdb">★ {{ '%.1f'|format(m.imdb_rating) }}</span>{% endif -%}
+      {%- if m.rt_score is not none %}<span class="m-rt">{{ m.rt_score }}%</span>{% endif -%}
+      {%- if m.score is none %}<span class="m-unrated">nicht bewertet</span>{% endif -%}
+    </div>
+  </div>
+</a>
+{%- endmacro %}

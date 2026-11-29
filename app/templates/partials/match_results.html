@@ -1,0 +1,24 @@
+{% if error %}
+  <p class="msg msg-error">{{ error }}</p>
+{% elif not results %}
+  <p class="muted small">Keine Ergebnisse.</p>
+{% else %}
+<ul class="match-list">
+  {% for r in results %}
+  {% set date = r.release_date or r.first_air_date or '' %}
+  <li>
+    {% if r.poster_path %}<img src="{{ r.poster_path|poster('w92') }}" alt="" loading="lazy">{% else %}<div class="mini-fallback"></div>{% endif %}
+    <div class="match-info">
+      <strong>{{ r.title or r.name }}</strong> <span class="muted">{{ date[:4] }}</span>
+      {% if (r.original_title or r.original_name) and (r.original_title or r.original_name) != (r.title or r.name) %}<div class="muted small">{{ r.original_title or r.original_name }}</div>{% endif %}
+      <p class="small">{{ (r.overview or '')[:160] }}{% if (r.overview or '')|length > 160 %}…{% endif %}</p>
+    </div>
+    <form method="post" action="/title/{{ media_id }}/match">
+      <input type="hidden" name="tmdb_type" value="{{ type }}">
+      <input type="hidden" name="tmdb_id" value="{{ r.id }}">
+      <button class="btn btn-primary btn-sm">Übernehmen</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

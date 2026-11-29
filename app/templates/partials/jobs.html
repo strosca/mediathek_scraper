@@ -1,0 +1,18 @@
+<ul class="jobs">
+  {% for j in jobs %}
+  <li>
+    <div>
+      <strong>{{ j.label }}</strong>
+      <small class="muted">
+        {% if j.running %}<i class="spinner"></i> läuft …
+        {% elif j.last_run %}zuletzt {{ j.last_run|int|date('%d.%m. %H:%M') }}{% else %}noch nicht gelaufen{% endif %}
+        {% if j.last_result and not j.running %} · {{ j.last_result }}{% endif %}
+      </small>
+      {% if j.last_error %}<small class="err">{{ j.last_error }}</small>{% endif %}
+    </div>
+    <button class="btn btn-ghost btn-sm" hx-post="/jobs/{{ j.name }}/run" hx-target="#jobs" {{ 'disabled' if j.running }}>
+      {{ 'Angestoßen' if triggered == j.name else 'Jetzt starten' }}
+    </button>
+  </li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,123 @@
+"""Matching logic against recorded-style TMDB/OMDb responses (no network)."""
+import time
+
+import pytest
+
+from app import apis, autodl, db, matcher, settings
+
+NOW = int(time.time())
+
+TMDB = {
+    "/search/movie|Arctic": {"results": [
+        {"id": 1, "title": "Arctic", "original_title": "Arctic", "release_date": "2018-05-10", "popularity": 20,
+         "vote_count": 1500},
+        {"id": 2, "title": "Arctic Blast", "original_title": "Arctic Blast", "release_date": "2010-01-01",
+         "popularity": 3, "vote_count": 40}]},
+    "/movie/1": {"id": 1, "title": "Arctic", "original_title": "Arctic", "release_date": "2018-05-10", "runtime": 98,
+                 "imdb_id": "tt6820256", "overview": "Ein Mann ...", "genres": [{"name": "Drama"}, {"name": "Abenteuer"}],
+                 "poster_path": "/p.jpg", "backdrop_path": "/b.jpg", "vote_average": 6.9},
+    "/movie/2": {"id": 2, "title": "Arctic Blast", "runtime": 90, "release_date": "2010-01-01"},
+    "/search/tv|Tatort": {"results": [
+        {"id": 50, "name": "Tatort", "original_name": "Tatort", "first_air_date": "1970-11-29", "popularity": 30,
+         "vote_count": 200}]},
+    "/tv/50": {"id": 50, "name": "Tatort", "original_name": "Tatort", "first_air_date": "1970-11-29",
+               "external_ids": {"imdb_id": "tt0806910"}, "genres": [{"name": "Krimi"}], "overview": "Krimireihe",
+               "seasons": [{"season_number": 2017, "episode_count": 2}]},
+    "/tv/50/season/2017": {"episodes": [{"episode_number": 1, "name": "Am Ende geht man nackt"},
+                                        {"episode_number": 7, "name": "Schock"}]},
+    "/search/movie|Unbekannter Kleinkram": {"results": []},
+    "/search/tv|Unbekannter Kleinkram": {"results": []},
+}
+
+
+def fake_tmdb_get(path, params=None, max_age=0):
+    q = (params or {}).get("query")
+    key = f"{path}|{q}" if q else path
+    return TMDB.get(key, {"results": []} if path.startswith("/search") else {"_not_found": True})
+
+
+OMDB = {"tt6820256": {"Response": "True", "imdbRating": "6.8", "imdbVotes": "78,901", "Metascore": "71",
+                      "Ratings": [{"Source": "Internet Movie Database", "Value": "6.8/10"},
+                                  {"Source": "Rotten Tomatoes", "Value": "88%"}]},
+        "tt0806910": {"Response": "True", "imdbRating": "7.1", "imdbVotes": "12,000", "Ratings": []}}
+
+
+@pytest.fixture
+def fake_apis(monkeypatch, clean_db):
+    monkeypatch.setattr(apis, "tmdb_get", fake_tmdb_get)
+    monkeypatch.setattr(apis, "omdb_by_imdb", lambda i, max_age=None: OMDB[i])
+    settings.update({"tmdb_api_key": "x", "omdb_api_key": "y"})
+
+
+def add_media(key, kind, title, year=None, items=(("x", None, None),), duration=5800):
+    cur = db.execute("INSERT INTO media(key, kind, title, search_text, year, first_seen, last_seen) "
+                     "VALUES(?,?,?,?,?,?,?)", (key, kind, title, title.lower(), year, NOW, NOW))
+    mid = cur.lastrowid
+    for i, (ep, s, e) in enumerate(items):
+        db.execute("INSERT INTO items(media_id, key, title, ep_title, season, episode, duration, first_seen, last_seen)"
+                   " VALUES(?,?,?,?,?,?,?,?,?)", (mid, f"{key}|{i}", ep, ep, s, e, duration, NOW, NOW))
+    return mid
+
+
+def test_film_match_and_ratings(fake_apis):
+    mid = add_media("m:arctic", "film", "Arctic", 2018)
+    stats = matcher.run_batch()
+    assert stats["matched"] == 1 and stats["ratings"] == 1
+    m = db.query_one("SELECT * FROM media WHERE id=?", (mid,))
+    assert m["tmdb_id"] == 1 and m["imdb_id"] == "tt6820256" and m["genres"] == "|Drama|Abenteuer|"
+    assert m["imdb_rating"] == 6.8 and m["imdb_votes"] == 78901 and m["rt_score"] == 88
+    assert m["score"] == pytest.approx((68 + 88) / 2)
+
+
+def test_score_weights(fake_apis):
+    mid = add_media("m:arctic", "film", "Arctic", 2018)
+    matcher.run_batch()
+    settings.update({"weight_imdb": 100, "weight_rt": 0})
+    matcher.update_scores()
+    assert db.query_one("SELECT score FROM media WHERE id=?", (mid,))["score"] == pytest.approx(68)
+
+
+def test_series_match_maps_episodes(fake_apis):
+    mid = add_media("s:tatort", "serie", "Tatort", items=(("Schock", None, None), ("Unbekannt", None, None)))
+    matcher.run_batch()
+    m = db.query_one("SELECT * FROM media WHERE id=?", (mid,))
+    assert m["tmdb_id"] == 50 and m["imdb_id"] == "tt0806910" and m["rt_score"] is None
+    assert m["score"] == pytest.approx(71)
+    it = db.query_one("SELECT * FROM items WHERE ep_title='Schock'")
+    assert (it["tmdb_season"], it["tmdb_episode"]) == (2017, 7)
+
+
+def test_unmatched_stays_visible(fake_apis):
+    mid = add_media("m:x", "doku", "Unbekannter Kleinkram")
+    matcher.run_batch()
+    m = db.query_one("SELECT * FROM media WHERE id=?", (mid,))
+    assert m["match_status"] == "unmatched" and m["score"] is None and m["available"] == 1
+
+
+def test_manual_match_and_clear(fake_apis):
+    mid = add_media("m:x", "film", "Irgendwas")
+    matcher.manual_match(mid, "movie", 1)
+    m = db.query_one("SELECT * FROM media WHERE id=?", (mid,))
+    assert m["match_status"] == "manual" and m["tmdb_id"] == 1 and m["rt_score"] == 88
+    matcher.clear_match(mid)
+    m = db.query_one("SELECT * FROM media WHERE id=?", (mid,))
+    assert m["tmdb_id"] is None and m["score"] is None and m["match_status"] == "manual"
+    # manual decisions are not overwritten by the background matcher
+    assert matcher.run_batch()["matched"] == 0
+
+
+def test_autodl_rules(fake_apis):
+    add_media("m:arctic", "film", "Arctic", 2018)
+    add_media("s:tatort", "serie", "Tatort", items=(("Schock", None, None),))
+    matcher.run_batch()
+    cfg = dict(settings.get("auto_download"), enabled=True, kinds=["film"], min_imdb=6.5, min_rt=0, min_votes=1000)
+    assert [m["title"] for m in autodl.candidates(cfg)] == ["Arctic"]
+    cfg.update(kinds=["film", "serie"], min_imdb=7.0, min_rt=85, mode="any")
+    assert {m["title"] for m in autodl.candidates(cfg)} == {"Arctic", "Tatort"}
+    cfg.update(mode="all")
+    assert autodl.candidates(cfg) == []
+    # disabled by default
+    assert settings.DEFAULTS["auto_download"]["enabled"] is False
+    settings.update({"auto_download": dict(cfg, enabled=True, mode="any", kinds=["film"], min_imdb=6.5)})
+    assert autodl.run() == 1
+    assert autodl.run() == 0  # never queued twice

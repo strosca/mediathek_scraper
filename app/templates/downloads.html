@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Downloads{% endblock %}
+{% block content %}
+<div class="page">
+  <header class="page-head">
+    <h1>Downloads</h1>
+    <p class="muted">Warteschlange, Fortschritt und Verlauf. Fertige Dateien werden in die Plex-Ordner verschoben.</p>
+  </header>
+  {% if not ffmpeg %}
+  <div class="msg msg-warn">ffmpeg wurde nicht gefunden – HLS-Streams (.m3u8) können nicht geladen werden. Unter Debian: <code>sudo apt install ffmpeg</code></div>
+  {% endif %}
+  <div id="dl-list">
+    {% include "partials/download_list.html" %}
+  </div>
+</div>
+{% endblock %}

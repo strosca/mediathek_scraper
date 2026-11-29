@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% from "macros.html" import poster, ratings, score_pill %}
+{% block title %}{{ display_title(m) }}{% endblock %}
+{% block body_class %}has-hero detail-page{% endblock %}
+{% block content %}
+{% set is_series = m.kind == 'serie' %}
+{% set all_done = m.n_downloaded and m.n_downloaded >= m.n_items %}
+
+<section class="dhero" {% if m.backdrop_path %}style="--img: url('{{ m.backdrop_path|poster('w1280') }}')"{% endif %}>
+  <div class="dhero-bg {{ 'no-image' if not m.backdrop_path }}" style="--h: {{ m.id|hue }}" aria-hidden="true"></div>
+  <div class="dhero-inner">
+    <div class="dposter">{{ poster(m, 'w500') }}</div>
+    <div class="dinfo">
+      <span class="eyebrow">
+        {{ 'Serie' if is_series else ('Dokumentation' if m.kind == 'doku' else 'Spielfilm') }}{% if m.is_doku and is_series %} · Doku-Reihe{% endif %}
+        · {{ (m.channels or '').replace(',', ', ') }}
+      </span>
+      <h1 class="dtitle">{{ display_title(m) }}</h1>
+      {% if m.original_title and m.original_title != display_title(m) %}<div class="dorig">{{ m.original_title }}</div>{% endif %}
+      {% if m.tmdb_title and m.tmdb_title != m.title %}<div class="dorig">In der Mediathek: „{{ m.title }}“</div>{% endif %}
+
+      <div class="dmeta">
+        {% if display_year(m) %}<span>{{ display_year(m) }}</span>{% endif %}
+        {% if not is_series and main_item and main_item.duration %}<span>{{ main_item.duration|duration }}</span>{% endif %}
+        {% if is_series %}<span>{{ m.n_items }} {{ 'Folge' if m.n_items == 1 else 'Folgen' }} verfügbar</span>{% endif %}
+        {% for g in m.genres|genres %}<span class="tag">{{ g }}</span>{% endfor %}
+      </div>
+
+      <div class="dratings">
+        {% if m.score is not none %}
+          <div class="score-ring" style="--p: {{ m.score|round|int }}">
+            <span>{{ m.score|round|int }}</span><small>Score</small>
+          </div>
+          {% if m.imdb_rating %}
+            <a class="rating-tile imdb" href="https://www.imdb.com/title/{{ m.imdb_id }}/" target="_blank" rel="noopener">
+              <b>IMDb</b><strong>{{ '%.1f'|format(m.imdb_rating) }}</strong>
+              {% if m.imdb_votes %}<small>{{ '{:,}'.format(m.imdb_votes).replace(',', '.') }} Stimmen</small>{% endif %}
+            </a>
+          {% endif %}
+          {% if m.rt_score is not none %}
+            <div class="rating-tile rt"><svg><use href="#{{ 'i-tomato' if m.rt_score >= 60 else 'i-splat' }}"/></svg><strong>{{ m.rt_score }}%</strong><small>Rotten Tomatoes</small></div>
+          {% endif %}
+        {% else %}
+          <div class="unrated">
+            <svg><use href="#i-info"/></svg>
+            <div><strong>Nicht bewertet</strong>
+              <small>{% if m.match_status == 'pending' %}Abgleich mit TMDB steht noch aus{% elif m.tmdb_id %}Keine IMDb/RT-Wertung vorhanden{% else %}Kein sicherer TMDB-Treffer gefunden{% endif %}</small>
+            </div>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="dactions" id="dactions">
+        {% if all_done %}
+          <span class="btn btn-success is-done"><svg><use href="#i-check"/></svg>In Plex</span>
+        {% elif m.n_active %}
+          <a class="btn btn-glass" href="/downloads"><i class="spinner"></i>Wird geladen …</a>
+        {% elif main_item and main_item.available %}
+          <button class="btn btn-primary btn-lg" hx-post="/title/{{ m.id }}/download" hx-target="#toasts" hx-swap="beforeend"
+                  hx-on::after-request="if(event.detail.successful){this.outerHTML='<a class=\'btn btn-glass\' href=\'/downloads\'><i class=\'spinner\'></i>In der Warteschlange</a>'}">
+            <svg><use href="#i-download"/></svg>{{ 'Alle Folgen herunterladen' if is_series and m.n_items > 1 else 'Herunterladen' }}
+          </button>
+        {% else %}
+          <span class="btn btn-ghost is-disabled">Nicht mehr verfügbar</span>
+        {% endif %}
+        {% if main_item and main_item.website %}
+          <a class="btn btn-ghost" href="{{ main_item.website }}" target="_blank" rel="noopener"><svg><use href="#i-external"/></svg>Mediathek</a>
+        {% endif %}
+      </div>
+
+      <dl class="dfacts">
+        {% if m.expires_at or (main_item and main_item.expires_at) %}
+          {% set exp = m.expires_at or main_item.expires_at %}
+          <div><dt>Verfügbar bis</dt><dd class="{{ 'warn' if exp|urgent }}">{{ exp|date }} <small>({{ exp|until }})</small></dd></div>
+        {% else %}
+          <div><dt>Verfügbar bis</dt><dd class="muted">unbekannt</dd></div>
+        {% endif %}
+        {% if src %}<div><dt>Qualität</dt><dd>{{ src.quality }} · {{ src.channel }}{% if src.variant == 'ov' %} · Originalfassung{% endif %}{% if src.sub %} · Untertitel{% endif %}</dd></div>{% endif %}
+        {% if main_item and main_item.air_ts and not is_series %}<div><dt>Ausgestrahlt</dt><dd>{{ main_item.air_ts|date }}</dd></div>{% endif %}
+        {% if m.n_downloaded and not is_series and main_item.downloaded_path %}<div><dt>In Plex</dt><dd class="path">{{ main_item.downloaded_path }}</dd></div>{% endif %}
+      </dl>
+    </div>
+  </div>
+</section>
+
+<div class="dbody">
+  <section class="dsection">
+    <h2>Beschreibung</h2>
+    <p class="lead">{{ m.overview or m.mv_description or 'Keine Beschreibung vorhanden.' }}</p>
+    {% if m.overview and m.mv_description %}
+    <details class="disclosure">
+      <summary>Beschreibung aus der Mediathek</summary>
+      <p>{{ m.mv_description }}</p>
+    </details>
+    {% endif %}
+  </section>
+
+  {% if is_series %}
+  <section class="dsection" id="episodes">
+    <header class="dsection-head">
+      <h2>Folgen</h2>
+      {% if seasons|length > 1 %}
+      <div class="season-tabs" role="tablist">
+        {% for s in seasons.keys() %}
+          <button role="tab" class="chip-btn {{ 'active' if loop.first }}" data-season-tab="{{ loop.index0 }}">{{ ('Staffel ' ~ s) if s is not none else 'Weitere' }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </header>
+    {% for s, eps in seasons.items() %}
+    <ol class="episodes" data-season="{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}>
+      {% for it in eps %}
+      {% set se = it.tmdb_season if it.tmdb_season is not none else it.season %}
+      {% set ep = it.tmdb_episode if it.tmdb_episode is not none else it.episode %}
+      <li class="episode {{ 'unavailable' if not it.available }}">
+        <div class="ep-num">{% if ep is not none %}{{ ep }}{% else %}<svg><use href="#i-clock"/></svg>{% endif %}</div>
+        <div class="ep-main">
+          <div class="ep-title">{{ it.ep_title or it.title }}</div>
+          <div class="ep-meta">
+            {% if se is not none and ep is not none %}<span>S{{ '%02d'|format(se) }}E{{ '%02d'|format(ep) }}</span>{% endif %}
+            {% if it.air_ts %}<span>{{ it.air_ts|date }}</span>{% endif %}
+            {% if it.duration %}<span>{{ it.duration|duration }}</span>{% endif %}
+            {% if it.expires_at %}<span class="{{ 'warn' if it.expires_at|urgent }}">{{ it.expires_at|until }}</span>{% endif %}
+            {% if not it.available %}<span>nicht mehr verfügbar</span>{% endif %}
+          </div>
+          {% if it.description and it.description != m.mv_description %}<p class="ep-desc">{{ it.description }}</p>{% endif %}
+        </div>
+        <div class="ep-action" id="item-{{ it.id }}">{% include "partials/item_button.html" %}</div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section class="dsection">
+    <details class="panel" id="match" {% if m.match_status in ('unmatched',) %}open{% endif %}>
+      <summary>
+        <svg><use href="#i-wand"/></svg>
+        <span>TMDB-Zuordnung {% if m.tmdb_id %}<small class="muted">· {{ m.tmdb_title }} ({{ m.tmdb_year or '–' }}){% if m.match_status == 'manual' %} · manuell{% elif m.match_score %} · Sicherheit {{ (m.match_score * 100)|round|int }}%{% endif %}</small>{% else %}<small class="muted">· kein Treffer</small>{% endif %}</span>
+        <svg class="chev"><use href="#i-chevron"/></svg>
+      </summary>
+      <div class="panel-body">
+        {% if not tmdb_ready %}
+          <p class="muted">Für die Suche wird ein TMDB-API-Key benötigt. <a href="/settings#metadaten">Jetzt eintragen</a></p>
+        {% else %}
+        <form class="match-form" hx-get="/title/{{ m.id }}/match" hx-target="#match-results" hx-indicator="#match-spin">
+          <div class="seg seg-sm">
+            <label><input type="radio" name="type" value="movie" {{ 'checked' if not is_series }}><span>Film</span></label>
+            <label><input type="radio" name="type" value="tv" {{ 'checked' if is_series }}><span>Serie</span></label>
+          </div>
+          <input type="search" name="q" value="{{ display_title(m) if is_series else m.title }}" placeholder="Titel suchen" aria-label="Titel">
+          <input type="number" name="year" value="{{ m.year or '' }}" placeholder="Jahr" aria-label="Jahr" inputmode="numeric" class="w-year">
+          <button class="btn btn-primary"><svg><use href="#i-search"/></svg><span class="hide-sm">Suchen</span></button>
+          <i class="spinner htmx-indicator" id="match-spin"></i>
+        </form>
+        <div id="match-results" class="match-results"></div>
+        {% endif %}
+        <div class="panel-actions">
+          <form method="post" action="/title/{{ m.id }}/match/retry"><button class="btn btn-ghost btn-sm"><svg><use href="#i-refresh"/></svg>Automatisch neu abgleichen</button></form>
+          {% if m.tmdb_id %}<form method="post" action="/title/{{ m.id }}/match/clear"><button class="btn btn-ghost btn-sm"><svg><use href="#i-x"/></svg>Zuordnung entfernen</button></form>{% endif %}
+          {% if m.tmdb_id %}<a class="btn btn-ghost btn-sm" href="https://www.themoviedb.org/{{ m.tmdb_type }}/{{ m.tmdb_id }}" target="_blank" rel="noopener"><svg><use href="#i-external"/></svg>TMDB</a>{% endif %}
+        </div>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary><svg><use href="#i-info"/></svg><span>Technische Details <small class="muted">· {{ sources|length }} {{ 'Quelle' if sources|length == 1 else 'Quellen' }}</small></span><svg class="chev"><use href="#i-chevron"/></svg></summary>
+      <div class="panel-body">
+        {% if target %}<p class="small"><span class="muted">Zielpfad:</span> <code>{{ target }}</code></p>{% endif %}
+        <div class="table-wrap">
+        <table class="sources">
+          <thead><tr><th>Sender</th><th>Qualitäten</th><th>Variante</th><th>Dauer</th><th>Geo</th></tr></thead>
+          <tbody>
+          {% for s in sources %}
+            <tr>
+              <td>{{ s.channel }}</td>
+              <td>{% if s.url_hd %}<a href="{{ s.url_hd }}" target="_blank" rel="noopener">HD</a> {% endif %}{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">SD</a> {% endif %}{% if s.url_low %}<a href="{{ s.url_low }}" target="_blank" rel="noopener">klein</a>{% endif %}{% if '.m3u8' in (s.url or '') %} <span class="muted">HLS</span>{% endif %}</td>
+              <td>{{ {'': 'Standard', 'ov': 'Original', 'ut': 'Untertitel'}[s.variant] }}{% if s.url_sub %} · UT{% endif %}</td>
+              <td>{{ s.duration|duration }}</td>
+              <td>{{ s.geo or '–' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+      </div>
+    </details>
+  </section>
+</div>
+{% endblock %}

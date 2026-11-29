@@ -1,0 +1,25 @@
+[Unit]
+Description=Mediathek -> Plex (MediathekView browser & downloader)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mediathek
+Group=mediathek
+# Group that owns the Plex library folders (set by install.sh)
+SupplementaryGroups=media
+WorkingDirectory=/opt/mediathek-plex
+Environment=MEDIATHEK_CONFIG=/etc/mediathek-plex/config.toml
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/mediathek-plex/.venv/bin/python -m app
+Restart=on-failure
+RestartSec=5
+# new files/folders: rw for the group, so Plex (same group) can read/manage them
+UMask=0002
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

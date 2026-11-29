@@ -1,0 +1,141 @@
+"""Background scheduler: film list import, TMDB/OMDb matching, expiry lookup, auto downloads."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime
+
+from . import autodl, db, downloader, expiry, importer, matcher, settings
+
+log = logging.getLogger(__name__)
+
+
+class Job:
+    def __init__(self, name: str, label: str):
+        self.name = name
+        self.label = label
+        self.running = False
+        self.last_run: float | None = None
+        self.last_result: str = ""
+        self.last_error: str = ""
+        self.trigger = asyncio.Event()
+
+    async def run(self, fn, *args):
+        if self.running:
+            return
+        self.running = True
+        try:
+            res = await asyncio.to_thread(fn, *args)
+            self.last_result = _summary(res)
+            self.last_error = ""
+            return res
+        except Exception as e:  # noqa: BLE001
+            log.exception("Job %s fehlgeschlagen", self.name)
+            self.last_error = str(e)[:300]
+        finally:
+            self.running = False
+            self.last_run = time.time()
+
+
+def _summary(res) -> str:
+    if isinstance(res, dict):
+        return ", ".join(f"{k}: {v}" for k, v in res.items())
+    return "" if res is None else str(res)
+
+
+JOBS: dict[str, Job] = {}
+_tasks: list[asyncio.Task] = []
+
+
+async def _wait(job: Job, seconds: float) -> bool:
+    """Sleep until timeout or manual trigger. Returns True when triggered."""
+    triggered = False
+    try:
+        await asyncio.wait_for(job.trigger.wait(), timeout=seconds)
+        triggered = True
+    except asyncio.TimeoutError:
+        pass
+    job.trigger.clear()
+    return triggered
+
+
+async def import_loop() -> None:
+    job = JOBS["import"]
+    await asyncio.sleep(3)
+    forced = False
+    while True:
+        interval = max(1.0, float(settings.get("update_interval_hours"))) * 3600
+        last = float(db.kv_get("last_import", "0"))
+        if forced or time.time() - last >= interval:
+            await job.run(importer.run_import, forced)
+            JOBS["match"].trigger.set()
+        forced = await _wait(job, 60)
+
+
+async def match_loop() -> None:
+    job = JOBS["match"]
+    await asyncio.sleep(10)
+    while True:
+        res = await job.run(matcher.run_batch)
+        busy = bool(res) and any(res.values())
+        await _wait(job, 5 if busy else 300)
+
+
+async def autodl_loop() -> None:
+    """Auto download: once a day at the configured time (or immediately via "Jetzt starten")."""
+    job = JOBS["autodl"]
+    await asyncio.sleep(30)
+    forced = False
+    while True:
+        cfg = settings.get("auto_download")
+        if forced and not cfg.get("enabled"):
+            job.last_run, job.last_result = time.time(), "deaktiviert – nichts geprüft"
+        elif forced or autodl.due(datetime.now(), cfg, db.kv_get("autodl_last_run")):
+            await job.run(autodl.run_daily)
+        forced = await _wait(job, 60)
+
+
+async def expiry_loop() -> None:
+    job = JOBS["expiry"]
+    await asyncio.sleep(20)
+    while True:
+        res = await job.run(expiry.run_batch)
+        await _wait(job, 30 if res else 900)
+
+
+async def maintenance_loop() -> None:
+    job = JOBS["maintenance"]
+    await asyncio.sleep(60)
+    while True:
+        def work():
+            removed = downloader.verify_library()
+            downloader.cleanup_temp()
+            db.execute("DELETE FROM api_cache WHERE fetched_at < ?", (int(time.time()) - 120 * 86400,))
+            db.execute("PRAGMA optimize")
+            return {"fehlende Dateien": removed}
+        await job.run(work)
+        await _wait(job, 24 * 3600)
+
+
+def start() -> None:
+    for name, label in [("import", "Filmliste aktualisieren"), ("match", "Abgleich TMDB/OMDb"),
+                        ("autodl", "Auto-Download (täglich)"), ("expiry", "Ablaufdaten"),
+                        ("maintenance", "Wartung")]:
+        JOBS[name] = Job(name, label)
+    loop_fns = [import_loop, match_loop, autodl_loop, expiry_loop, maintenance_loop]
+    for fn in loop_fns:
+        _tasks.append(asyncio.create_task(fn(), name=fn.__name__))
+    downloader.manager.start()
+
+
+async def stop() -> None:
+    downloader.manager.stop()
+    for t in _tasks:
+        t.cancel()
+    await asyncio.gather(*_tasks, return_exceptions=True)
+
+
+def trigger(name: str) -> None:
+    if name in JOBS:
+        JOBS[name].trigger.set()

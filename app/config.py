@@ -1,0 +1,56 @@
+"""Static configuration from config.toml (things that must be known before the DB is open).
+
+Everything else (paths, API keys, intervals, ...) lives in the settings table and is editable in the web UI.
+"""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+@dataclass
+class Config:
+    host: str = "0.0.0.0"
+    port: int = 8765
+    data_dir: Path = BASE_DIR / "data"
+    log_level: str = "INFO"
+    # Only clients from these networks may connect. Empty list = no restriction.
+    allowed_networks: list[str] = field(
+        default_factory=lambda: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12",
+                                 "192.168.0.0/16", "fc00::/7", "fe80::/10"]
+    )
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "mediathek.db"
+
+    @property
+    def log_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+
+def load_config() -> Config:
+    path = Path(os.environ.get("MEDIATHEK_CONFIG", BASE_DIR / "config.toml"))
+    cfg = Config()
+    if path.exists():
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+        server = raw.get("server", {})
+        cfg.host = server.get("host", cfg.host)
+        cfg.port = int(server.get("port", cfg.port))
+        cfg.allowed_networks = server.get("allowed_networks", cfg.allowed_networks)
+        app = raw.get("app", {})
+        if "data_dir" in app:
+            d = Path(app["data_dir"])
+            cfg.data_dir = d if d.is_absolute() else (BASE_DIR / d)
+        cfg.log_level = app.get("log_level", cfg.log_level).upper()
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    cfg.log_dir.mkdir(parents=True, exist_ok=True)
+    return cfg
+
+
+config = load_config()

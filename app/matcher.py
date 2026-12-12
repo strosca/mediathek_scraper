@@ -115,10 +115,10 @@ def apply_tmdb(media_id: int, tmdb_type: str, tmdb_id: int, status: str, score: 
     db.execute(
         "UPDATE media SET match_status=?, match_score=?, matched_at=?, tmdb_id=?, tmdb_type=?, imdb_id=?, "
         "tmdb_title=?, original_title=?, overview=?, genres=?, tmdb_year=?, runtime=?, poster_path=?, "
-        "backdrop_path=?, tmdb_rating=?, search_text=?, ratings_at=NULL WHERE id=?",
+        "backdrop_path=?, tmdb_rating=?, search_text=?, original_language=?, ratings_at=NULL WHERE id=?",
         (status, score, int(time.time()), tmdb_id, tmdb_type, imdb_id, title, orig, d.get("overview") or None,
          genres, int(date[:4]) if date[:4].isdigit() else None, runtime, d.get("poster_path"),
-         d.get("backdrop_path"), d.get("vote_average"), search, media_id))
+         d.get("backdrop_path"), d.get("vote_average"), search, d.get("original_language") or None, media_id))
     if tmdb_type == "tv":
         map_episodes(media_id, tmdb_id, d)
     if imdb.apply_one(media_id, imdb_id):

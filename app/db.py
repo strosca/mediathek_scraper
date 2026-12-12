@@ -237,6 +237,11 @@ MIGRATIONS = [
     ("probes", "cand_year", "INTEGER"),
     ("probes", "cand_votes", "INTEGER"),
     ("probes", "cand_runtime", "INTEGER"),
+    ("sources", "lang", "TEXT NOT NULL DEFAULT ''"),     # language of an OV source ('en', 'fr' … or unknown)
+    ("media", "original_language", "TEXT"),             # TMDB original language
+    ("items", "audio_langs", "TEXT"),                   # audio languages in the downloaded file ("de,en")
+    ("items", "sub_langs", "TEXT"),                     # subtitle files next to it ("de,en")
+    ("items", "tracks_checked_at", "INTEGER"),
 ]
 
 

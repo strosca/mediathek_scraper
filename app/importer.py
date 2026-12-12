@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import db, settings
-from .classify import Candidate, Classifier, norm
+from .classify import Candidate, Classifier, norm, ov_language
 from .config import config
 from .filmlist import FILMLIST_URL, download_filmlist, iter_entries
 
@@ -206,9 +206,10 @@ def store(media: dict[str, dict]) -> dict:
                     seen_urls.add(e.url)
                     conn.execute(
                         "INSERT INTO sources(item_id, channel, url, url_low, url_hd, url_sub, website, geo, size_mb, "
-                        "duration, ts, variant, quality_rank) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "duration, ts, variant, quality_rank, lang) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (item_id, e.channel, e.url, e.url_low, e.url_hd, e.url_sub, e.website, e.geo, e.size_mb,
-                         e.duration, e.ts, c.variant, quality_rank(c)))
+                         e.duration, e.ts, c.variant, quality_rank(c),
+                         ov_language(e.title) if c.variant == "ov" else ""))
                 stats["items"] += 1
 
         # whatever was not seen in this run is no longer available

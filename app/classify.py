@@ -37,6 +37,21 @@ DAILY_RE = re.compile(r"\b(?:vom|am)\s+\d{1,2}\.\s?(?:\d{1,2}\.|[a-zä]+)\s?\d{2
 # --- variants that are kept but deprioritised -------------------------------------------
 OV_RE = re.compile(r"\s*\((?:[^)]*\b(?:originalversion|originalfassung|OV|OmU|OmdU|englisch\w*|english|französisch\w*|"
                    r"italienisch\w*|spanisch\w*|dänisch\w*|schwedisch\w*|norwegisch\w*)\b[^)]*)\)", re.I)
+_OV_LANGS = [(re.compile(r"englisch|english|\bengl\b", re.I), "en"),
+             (re.compile(r"französisch|french|franz\b", re.I), "fr"),
+             (re.compile(r"italienisch", re.I), "it"), (re.compile(r"spanisch", re.I), "es"),
+             (re.compile(r"dänisch", re.I), "da"), (re.compile(r"schwedisch", re.I), "sv"),
+             (re.compile(r"norwegisch", re.I), "no")]
+
+
+def ov_language(title: str) -> str:
+    """Language named in an original-version marker ("(Englische Originalfassung)" -> 'en'); '' = unknown."""
+    m = OV_RE.search(title or "")
+    if not m:
+        return ""
+    return next((code for rx, code in _OV_LANGS if rx.search(m.group(0))), "")
+
+
 UT_RE = re.compile(r"\s*\((?:mit untertitel\w*|UT|untertitelt)\)", re.I)
 NOISE_RE = re.compile(r"\s*(?:\|\s*(?:film|spielfilm|doku|dokumentation)\b.*$|"
                       r"\s[-–]\s(?:spielfilm|fernsehfilm|film|kinofilm)$|\((?:kinofilm|spielfilm|fernsehfilm)\))", re.I)

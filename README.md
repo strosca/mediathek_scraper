@@ -10,6 +10,9 @@ im Plex-Format in die eigene Plex-Bibliothek herunterzuladen.
 - Downloads in höchster Qualität: MP4 direkt, HLS mit ffmpeg ohne Neukodierung, Untertitel als `.de.srt`
 - Plex-Benennung, Laden über einen Temp-Ordner, danach Bibliotheks-Scan in Plex
 - Optional: automatischer Download ab einer Mindestwertung (standardmäßig aus)
+- Englische Tonspur (in die MP4 gemuxt, ohne Neukodierung) und Untertitel `.de.srt`/`.en.srt`, wo verfügbar –
+  aus zusätzlichen HLS-Tonspuren oder einer englischen OV-Fassung gleicher Laufzeit; bestehende Downloads lassen
+  sich in den Einstellungen nachträglich prüfen (`app/tracks.py`)
 
 ## Architektur
 

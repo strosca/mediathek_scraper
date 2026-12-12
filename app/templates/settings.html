@@ -101,6 +101,23 @@
           <label class="switch"><input type="checkbox" name="download_subtitles" {{ 'checked' if s.download_subtitles }}><span class="switch-ui"></span><span>Untertitel als <code>.de.srt</code> speichern</span></label>
         </div>
       </div>
+      <div class="field switch-field">
+        <label class="switch"><input type="checkbox" name="extra_tracks" {{ 'checked' if s.extra_tracks }}><span class="switch-ui"></span><span>Englische Tonspur und englische Untertitel mitladen, wenn vorhanden</span></label>
+        <small class="hint">Die englische Tonspur kommt in die Videodatei (Plex kennt keine separaten Tonspur-Dateien), ohne Neukodierung;
+          Deutsch bleibt Standard. Quelle: zusätzliche Tonspur im Stream oder eine englische OV-Fassung mit gleicher Laufzeit.
+          Untertitel liegen als <code>.de.srt</code> / <code>.en.srt</code> neben dem Film.</small>
+      </div>
+      <div class="field">
+        <div class="input-action">
+          <span class="small">{{ tracks_stats.total or 0 }} Downloads · <b>{{ tracks_stats.unchecked or 0 }}</b> noch nicht geprüft · {{ tracks_stats.with_en or 0 }} mit englischer Tonspur</span>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/tracks-check" hx-target="#t-tracks">Jetzt prüfen &amp; ergänzen</button>
+        </div>
+        <div id="t-tracks"></div>
+        <small class="hint">Prüft alle bisherigen Downloads, denen noch etwas fehlt, und ergänzt Tonspur/Untertitel, wo es sie gibt
+          (auch später erneut sinnvoll: OV-Fassungen tauchen manchmal erst nachträglich auf). Ältere HLS-Downloads mit unbenannten
+          Tonspuren werden dabei korrekt als Deutsch/Englisch markiert, die Audiodeskription fliegt raus.
+          Neue Downloads bekommen das automatisch. Gilt für die gespeicherten Einstellungen.</small>
+      </div>
       <p class="small muted">ffmpeg: {% if ffmpeg %}<code>{{ ffmpeg }}</code>{% else %}<b class="warn">nicht gefunden</b> – für HLS-Streams nötig{% endif %}</p>
     </section>
 

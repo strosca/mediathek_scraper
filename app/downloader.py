@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db, naming, plex, settings, subtitles
+from . import db, naming, plex, settings, subtitles, tracks
 
 log = logging.getLogger(__name__)
 
@@ -313,7 +313,26 @@ class DownloadManager:
         _move_into_place(tmp, final)
         if sub_tmp:
             _move_into_place(sub_tmp, naming.subtitle_path(final))
+        self._extra_tracks(job, item_id, final)
         self._finish(job, item_id, final)
+
+    def _extra_tracks(self, job: int, item_id: int, final: Path) -> None:
+        """English audio + subtitles right after the download; a failure here never fails the download."""
+        if not (settings.get("extra_tracks") or settings.get("download_subtitles")):
+            return
+        db.execute("UPDATE downloads SET quality=COALESCE(quality,'') || ' · suche Tonspuren' WHERE id=?", (job,))
+
+        def register(proc):
+            with self._lock:
+                self._procs[job] = proc
+        try:
+            res = tracks.enrich(item_id, final, on_proc=register)
+            if res["added"]:
+                log.info("Download %d: ergänzt %s", job, ", ".join(res["added"]))
+        except Exception:  # noqa: BLE001
+            log.exception("Zusatzspuren für Download %d fehlgeschlagen", job)
+        finally:
+            db.execute("UPDATE downloads SET quality=REPLACE(quality, ' · suche Tonspuren', '') WHERE id=?", (job,))
 
     def _finish(self, job: int, item_id: int, final: Path, note: str | None = None) -> None:
         now = int(time.time())
@@ -370,6 +389,7 @@ class DownloadManager:
         # master playlists list several variants (e.g. ARTE: 432p/1080p/720p in h264 and HEVC);
         # ffmpeg exposes each as a program in playlist order -> map exactly the chosen one
         maps = ["-map", "0:v:0?", "-map", "0:a?"]
+        idx = None
         try:
             r = httpx.get(url, timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"})
             idx = pick_hls_variant(r.text, MAX_HEIGHT.get(settings.get("quality"), 1080)) if r.is_success else None
@@ -378,6 +398,13 @@ class DownloadManager:
                 log.info("HLS-Variante %d gewählt für Download %d", idx, job)
         except httpx.HTTPError as e:
             log.debug("Master-Playlist nicht lesbar (%s), nehme Standard-Mapping", e)
+        # several audio tracks (German, audio description, original): German first, English if wanted, no AD
+        if len(maps) == 4 and maps[1].startswith("0:p:"):
+            row = db.query_one("SELECT i.media_id FROM downloads d JOIN items i ON i.id=d.item_id WHERE d.id=?", (job,))
+            orig = tracks.original_language(row["media_id"]) if row else None
+            audio = tracks.hls_audio_args(tracks.probe(url), idx, orig, bool(settings.get("extra_tracks")))
+            if audio:
+                maps = ["-map", f"0:p:{idx}:v:0", *audio]
         cmd = [exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
                "-user_agent", "Mozilla/5.0 mediathek-plex/1.0",
                "-rw_timeout", "30000000",  # µs: give up on a dead connection instead of waiting forever

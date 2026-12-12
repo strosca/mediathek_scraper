@@ -54,6 +54,7 @@ DEFAULTS: dict[str, Any] = {
     "quality": "hd",            # hd = 1080p/best (default) | sd | low; falls back to the next best
     "max_concurrent_downloads": 2,
     "download_subtitles": True,
+    "extra_tracks": True,       # English audio track (muxed into the file) + English subtitles, where available
     # ranking
     "weight_imdb": 50,
     "weight_rt": 50,

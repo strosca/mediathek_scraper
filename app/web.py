@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings
+from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings, tracks
 from .auth import hash_password, verify_password
 from .config import BASE_DIR
 from .naming import target_for
@@ -337,6 +337,10 @@ def settings_page(request: Request):
         "omdb_used": apis.omdb_used_today(), "last_import": db.kv_get("last_import"),
         "last_import_stats": db.kv_get("last_import_stats"), "ffmpeg": downloader.ffmpeg_bin(),
         "pv": autodl.preview(s["auto_download"]),
+        "tracks_stats": db.query_one(
+            "SELECT COUNT(*) total, SUM(tracks_checked_at IS NULL) unchecked, "
+            "SUM(tracks_checked_at IS NOT NULL AND COALESCE(audio_langs,'') LIKE '%en%') with_en "
+            "FROM items WHERE downloaded_path IS NOT NULL"),
         "autodl_last_run": db.kv_get("autodl_last_run"),
     })
 
@@ -383,6 +387,7 @@ async def settings_save(request: Request):
     # checkboxes are absent when unchecked: only evaluate them if their section was submitted
     if "quality" in form:
         new["download_subtitles"] = form.get("download_subtitles") == "on"
+        new["extra_tracks"] = form.get("extra_tracks") == "on"
     if "channels_present" in form:
         enabled = set(form.getlist("channels"))
         new["disabled_channels"] = sorted(set(form.getlist("all_channels")) - enabled)
@@ -420,6 +425,17 @@ async def autodl_preview(request: Request):
     """Live count while editing the auto-download rule (nothing is saved)."""
     cfg = _autodl_from_form(await request.form(), settings.get("auto_download"))
     return render(request, "partials/autodl_preview.html", {"pv": autodl.preview(cfg), "live": True})
+
+
+@router.post("/settings/tracks-check", response_class=HTMLResponse)
+def tracks_check(request: Request):
+    """Start the job that adds English audio / subtitles to existing downloads."""
+    job = jobs.JOBS.get("tracks")
+    if job and job.running:
+        return render(request, "partials/test_result.html", {"ok": True, "msg": "Läuft bereits – Fortschritt unter Status."})
+    jobs.trigger("tracks")
+    return render(request, "partials/test_result.html",
+                  {"ok": True, "msg": "Gestartet. Das kann dauern (pro Film wird ggf. die OV geladen) – Ergebnis unter Status."})
 
 
 @router.post("/settings/check-path", response_class=HTMLResponse)

@@ -6,7 +6,7 @@ import logging
 import time
 from datetime import datetime
 
-from . import autodl, db, downloader, expiry, imdb, importer, matcher, settings
+from . import autodl, db, downloader, expiry, imdb, importer, matcher, settings, tracks
 
 log = logging.getLogger(__name__)
 
@@ -135,6 +135,14 @@ async def expiry_loop() -> None:
         await _wait(job, 30 if res else 900)
 
 
+async def tracks_loop() -> None:
+    """Existing downloads: English audio / subtitles. Only on demand (settings button or "Jetzt starten")."""
+    job = JOBS["tracks"]
+    while True:
+        if await _wait(job, 24 * 3600):
+            await job.run(tracks.check_library)
+
+
 async def maintenance_loop() -> None:
     job = JOBS["maintenance"]
     await asyncio.sleep(60)
@@ -153,9 +161,9 @@ def start() -> None:
     for name, label in [("import", "Filmliste aktualisieren"), ("match", "Abgleich TMDB/OMDb"),
                         ("imdb", "IMDb-Wertungen (Datensatz)"),
                         ("autodl", "Auto-Download (täglich)"), ("expiry", "Ablaufdaten"),
-                        ("maintenance", "Wartung")]:
+                        ("tracks", "Tonspuren & Untertitel (bestehende Downloads)"), ("maintenance", "Wartung")]:
         JOBS[name] = Job(name, label)
-    loop_fns = [import_loop, match_loop, imdb_loop, autodl_loop, expiry_loop, maintenance_loop]
+    loop_fns = [import_loop, match_loop, imdb_loop, autodl_loop, expiry_loop, tracks_loop, maintenance_loop]
     for fn in loop_fns:
         _tasks.append(asyncio.create_task(fn(), name=fn.__name__))
     downloader.manager.start()

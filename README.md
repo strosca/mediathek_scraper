@@ -58,6 +58,11 @@ Einträgen, deren Seite nicht mehr existiert (häufig bei alten 3sat-Links), ble
 - Sender ein/aus (fremdsprachige ARTE-Kanäle sind standardmäßig aus)
 - Originalfassungen/UT-Varianten werden behalten, beim Download aber nach der deutschen Fassung priorisiert
 - Krimireihen wie Tatort, Polizeiruf, "Der Usedom-Krimi" werden als Serie geführt (wie bei TMDB/Plex)
+- Sicherheitsnetz für Filme ohne Typ-Hinweis (z. B. 3sat "James Bond 007 - Goldfinger" im Thema "James Bond 007",
+  Beschreibung nur Handlung): Gibt es den Titel woanders als Film, wird er dort als Quelle ergänzt. Sonst wird jeder
+  Eintrag ab 70 min bei TMDB nachgeschlagen (Tabelle `probes`) und nur übernommen, wenn TMDB ihn als bekannten Film
+  führt: gleicher Titel, ≥ 100 Stimmen, Laufzeit ±15 min, Jahr ±1. Bestätigte Filme holt ein automatischer
+  Import danach in den Katalog. Der erste Durchlauf prüft ≈ 6 000 Titel und dauert etwa eine Stunde.
 - Episoden: `(S01/E05)`, `Staffel 2, Folge 4`, `(3/6)`, `Folge 12`, `Donna Leon (11) – Titel`; ohne Nummer werden
   Folgen über ihren Titel gegen die TMDB-Episodenliste abgeglichen
 

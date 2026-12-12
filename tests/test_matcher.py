@@ -121,3 +121,41 @@ def test_autodl_rules(fake_apis):
     settings.update({"auto_download": dict(cfg, enabled=True, mode="any", kinds=["film"], min_imdb=6.5)})
     assert autodl.run() == 1
     assert autodl.run() == 0  # never queued twice
+
+
+# --------------------------------------------------------------------- safety net for untyped titles
+PROBE_TMDB = {
+    "/search/movie|James Bond 007 - Goldfinger": {"results": [
+        {"id": 658, "title": "James Bond 007 - Goldfinger", "original_title": "Goldfinger",
+         "release_date": "1964-09-17", "popularity": 25, "vote_count": 4200}]},
+    "/movie/658": {"id": 658, "title": "James Bond 007 - Goldfinger", "runtime": 110, "release_date": "1964-09-17"},
+    # a talk show episode that happens to share its title with an obscure film
+    "/search/movie|Alltagshelden": {"results": [
+        {"id": 9001, "title": "Alltagshelden", "release_date": "2019-01-01", "popularity": 0.5, "vote_count": 3}]},
+    "/movie/9001": {"id": 9001, "title": "Alltagshelden", "runtime": 85},
+    # popular film with the same title but a very different runtime
+    "/search/movie|Eine bessere Welt": {"results": [
+        {"id": 7000, "title": "Eine bessere Welt", "release_date": "2010-08-26", "popularity": 12,
+         "vote_count": 900}]},
+    "/movie/7000": {"id": 7000, "title": "Eine bessere Welt", "runtime": 119},
+}
+
+
+def add_probe(key, title, minutes, year=None):
+    db.execute("INSERT INTO probes(key, title, year, minutes, channels, last_seen) VALUES(?,?,?,?,?,?)",
+               (key, title, year, minutes, "3Sat", NOW))
+
+
+def test_probes_confirm_known_films_only(monkeypatch, fake_apis):
+    monkeypatch.setattr(apis, "tmdb_get", lambda path, params=None, max_age=0: PROBE_TMDB.get(
+        f"{path}|{(params or {}).get('query')}" if (params or {}).get("query") else path,
+        {"results": []} if path.startswith("/search") else {"_not_found": True}))
+    add_probe("m:james bond 007 goldfinger", "James Bond 007 - Goldfinger", 105)
+    add_probe("m:alltagshelden", "Alltagshelden", 88)
+    add_probe("m:tatort eine bessere welt", "Tatort: Eine bessere Welt", 88)
+    stats = matcher.run_batch()
+    assert stats["probes_checked"] == 3 and stats["probes_found"] == 1
+    status = {r["key"]: r["status"] for r in db.query("SELECT key, status FROM probes")}
+    assert status == {"m:james bond 007 goldfinger": "film", "m:alltagshelden": "no",
+                      "m:tatort eine bessere welt": "no"}
+    assert db.kv_get("probes_new") == "1" and matcher.probes_pending() == 0

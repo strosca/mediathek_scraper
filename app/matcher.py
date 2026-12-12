@@ -229,6 +229,61 @@ def update_scores(media_id: int | None = None) -> None:
         db.execute(f"UPDATE media SET score = {expr} WHERE id=:id", {**params, "id": media_id})
 
 
+# ------------------------------------------------------------------------------- probes
+PROBE_MIN_VOTES = 100       # TMDB votes: known films only, not every TV film that happens to be listed
+PROBE_MIN_SIM = 0.88
+PROBE_MAX_RUNTIME_DIFF = 15  # minutes; TV runs ~4 % faster than cinema (PAL speed-up)
+PROBE_RECHECK_DAYS = 90
+
+
+def probe_accepts(probe, cand: dict | None) -> bool:
+    """Strict check for untyped titles: same title, known film, matching runtime and year."""
+    if not cand:
+        return False
+    title = probe["title"]
+    names = [title] + [title.split(sep, 1)[1].strip() for sep in (" - ", " – ", ": ") if sep in title]
+    ctitles = [c for c in (cand.get("title"), cand.get("original_title")) if c]
+    if not ctitles or max(similarity(n, c) for n in names for c in ctitles) < PROBE_MIN_SIM:
+        return False
+    if int(cand.get("vote_count") or 0) < PROBE_MIN_VOTES:
+        return False
+    runtime = cand.get("_runtime")
+    if not runtime or not probe["minutes"] or abs(runtime - probe["minutes"]) > PROBE_MAX_RUNTIME_DIFF:
+        return False
+    date = cand.get("release_date") or ""
+    if probe["year"] and date[:4].isdigit() and abs(int(date[:4]) - probe["year"]) > 1:
+        return False
+    return True
+
+
+def run_probes(limit: int = 60, deadline: float = 120) -> dict:
+    """Look up untyped long titles on TMDB. Confirmed films are imported by the next import run."""
+    stats = {"probes_checked": 0, "probes_found": 0}
+    t0 = time.time()
+    recheck = int(time.time()) - PROBE_RECHECK_DAYS * 86400
+    rows = db.query("SELECT * FROM probes WHERE status='pending' OR (status='no' AND checked_at < ?) "
+                    "ORDER BY status='no', last_seen DESC LIMIT ?", (recheck, limit))
+    for p in rows:
+        if time.time() - t0 > deadline:
+            break
+        cand, score = best_match("movie", title_variants(p["title"], None), p["year"], p["minutes"])
+        ok = probe_accepts(p, cand)
+        db.execute("UPDATE probes SET status=?, tmdb_id=?, score=?, checked_at=? WHERE key=?",
+                   ("film" if ok else "no", cand["id"] if cand else None, round(score, 3), int(time.time()),
+                    p["key"]))
+        stats["probes_checked"] += 1
+        if ok:
+            stats["probes_found"] += 1
+            db.kv_set("probes_new", int(db.kv_get("probes_new", "0")) + 1)
+            log.info("Film ohne Typ-Hinweis per TMDB erkannt: %s (%s) -> %s", p["title"], p["channels"],
+                     cand.get("title"))
+    return stats
+
+
+def probes_pending() -> int:
+    return db.query_one("SELECT COUNT(*) c FROM probes WHERE status='pending'")["c"]
+
+
 # ------------------------------------------------------------------------------- job
 def run_batch(limit: int = 40, deadline: float = 120) -> dict:
     """Match pending titles and fetch missing ratings. Returns counts; safe to call repeatedly."""
@@ -260,6 +315,12 @@ def run_batch(limit: int = 40, deadline: float = 120) -> dict:
                 db.execute("UPDATE media SET match_status='error', matched_at=?, match_attempts=match_attempts+1 "
                            "WHERE id=?", (int(time.time()), m["id"]))
                 stats["errors"] += 1
+        # safety net for films without type hint, after the regular titles
+        if len(rows) < limit and time.time() - t0 < deadline:
+            try:
+                stats.update(run_probes(deadline=deadline - (time.time() - t0)))
+            except ApiError as e:
+                log.warning("TMDB-Prüfung von Titeln ohne Typ-Hinweis: %s", e)
 
     if apis.omdb_configured():
         refresh = int(time.time()) - int(settings.get("ratings_refresh_days")) * 86400

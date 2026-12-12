@@ -79,6 +79,11 @@ async def match_loop() -> None:
     while True:
         res = await job.run(matcher.run_batch)
         busy = bool(res) and any(res.values())
+        # films confirmed by the TMDB safety net: import them once all pending titles are checked
+        if int(db.kv_get("probes_new", "0")) > 0 and not JOBS["import"].running and \
+                await asyncio.to_thread(matcher.probes_pending) == 0:
+            db.kv_set("probes_new", 0)
+            JOBS["import"].trigger.set()
         await _wait(job, 5 if busy else 300)
 
 

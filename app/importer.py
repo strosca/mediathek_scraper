@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 VARIANT_PRIO = {"": 0, "ut": 1, "ov": 2}
 PRUNE_AFTER_DAYS = 60
+PROBE_MIN_MINUTES = 70  # untyped entries at least this long are checked on TMDB
 
 
 def quality_rank(c: Candidate) -> int:
@@ -48,17 +49,30 @@ def collect(path: Path, clf: Classifier) -> dict[str, dict]:
         m = media.setdefault(c.media_key, {"cands": [], "items": defaultdict(list)})
         m["cands"].append(c)
         m["items"][c.item_key()].append(c)
-    # entries without any type hint join a film of the same title found elsewhere
-    # (3sat "James Bond 007 - Goldfinger" next to ZDF "Spielfilm-Highlights"), otherwise they are dropped
-    added = 0
+    # Entries without any type hint: they join a film of the same title found elsewhere
+    # (3sat "James Bond 007 - Goldfinger" next to ZDF "Spielfilm-Highlights"); long ones are
+    # looked up on TMDB (table probes, matcher.run_probes) and imported once TMDB knows them as a film.
+    confirmed = {r["key"] for r in db.query("SELECT key FROM probes WHERE status='film'")}
+    added = promoted = 0
+    leftovers: dict[str, list[Candidate]] = defaultdict(list)
     for c in weak:
         m = media.get(c.media_key)
         if m and any(x.kind == "film" for x in m["cands"]):
-            m["cands"].append(c)
-            m["items"][c.item_key()].append(c)
             added += 1
-    log.info("Filmliste: %d Einträge gelesen, %d Titel nach Filter (+%d Quellen ohne Typ-Hinweis)",
-             n, len(media), added)
+        elif c.media_key in confirmed:
+            m = media.setdefault(c.media_key, {"cands": [], "items": defaultdict(list)})
+            promoted += 1
+        else:
+            if c.entry.duration >= PROBE_MIN_MINUTES * 60:
+                leftovers[c.media_key].append(c)
+            continue
+        c.weak = False
+        m["cands"].append(c)
+        m["items"][c.item_key()].append(c)
+    _store_probes(leftovers)
+    log.info("Filmliste: %d Einträge gelesen, %d Titel nach Filter (+%d Quellen ohne Typ-Hinweis, "
+             "%d per TMDB bestätigte Filme, %d Titel zur TMDB-Prüfung)",
+             n, len(media), added, promoted, len(leftovers))
 
     for m in media.values():
         cands = m["cands"]
@@ -76,6 +90,21 @@ def collect(path: Path, clf: Classifier) -> dict[str, dict]:
         m["description"] = max((c.entry.description for c in cands if c.variant == ""), key=len, default="") \
             or max((c.entry.description for c in cands), key=len, default="")
     return media
+
+
+def _store_probes(groups: dict[str, list[Candidate]]) -> None:
+    now = int(time.time())
+    with db.tx() as conn:
+        for key, cands in groups.items():
+            best = min(cands, key=lambda c: (VARIANT_PRIO[c.variant], -quality_rank(c)))
+            years = Counter(c.year for c in cands if c.year)
+            conn.execute(
+                "INSERT INTO probes(key, title, year, minutes, channels, last_seen) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET title=excluded.title, year=excluded.year, minutes=excluded.minutes, "
+                "channels=excluded.channels, last_seen=excluded.last_seen",
+                (key, best.name, years.most_common(1)[0][0] if years else None, round(best.entry.duration / 60),
+                 ",".join(sorted({c.entry.channel for c in cands})), now))
+        conn.execute("DELETE FROM probes WHERE last_seen < ?", (now - PRUNE_AFTER_DAYS * 86400,))
 
 
 def _merge_unnumbered(m: dict) -> None:

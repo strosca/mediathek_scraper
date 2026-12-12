@@ -133,6 +133,22 @@ CREATE TABLE IF NOT EXISTS api_cache (
     fetched_at INTEGER NOT NULL
 );
 
+-- Safety net for films the classifier cannot recognise (no type hint in topic, title or description):
+-- every long untyped title is looked up on TMDB; known films ('film') are imported like any other film.
+CREATE TABLE IF NOT EXISTS probes (
+    key        TEXT PRIMARY KEY,            -- media key ("m:james bond 007 goldfinger")
+    title      TEXT NOT NULL,
+    year       INTEGER,
+    minutes    INTEGER,
+    channels   TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending', -- pending | film | no
+    tmdb_id    INTEGER,
+    score      REAL,
+    checked_at INTEGER,
+    last_seen  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_probes_status ON probes(status, checked_at);
+
 -- Counters (e.g. OMDb requests per day) and job state.
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,

@@ -64,3 +64,27 @@ def test_parse_and_import(tmp_path, clean_db):
     finally:
         ROWS[:] = ROWS_BACKUP
     assert db.query_one("SELECT available FROM media WHERE key='m:arctic'")["available"] == 0
+
+
+def test_untyped_film_via_probe(tmp_path, clean_db):
+    """3sat entry without any type hint: only checked on TMDB first, imported once confirmed."""
+    row = ["3Sat", "James Bond 007", "James Bond 007 - Goldfinger", "01.12.2026", "10:04:00", "01:45:35", "2176",
+           "James Bond erhält den Auftrag, den Geschäftsmann Auric Goldfinger zu überwachen.",
+           "https://3sat.example/gf.mp4", "", "", "", "", "", "", "", "1796000000", "", "", "false"]
+    talk = ["ARD", "NACHTCAFÉ", "Alltagshelden", "01.12.2026", "22:00:00", "01:30:00", "900", "Gäste bei Michael.",
+            "https://ard.example/nc.mp4", "", "", "", "", "", "", "", "1796000000", "", "", "false"]
+    backup = list(ROWS)
+    ROWS[:] = [row, talk]
+    try:
+        p = tmp_path / "Filmliste-akt.xz"
+        write_list(p)
+        clf = Classifier(min_film=60, min_episode=20, min_doku=40, disabled_channels=[], exclude_topics=[])
+        assert importer.collect(p, clf) == {}
+        probes = {r["key"]: r for r in db.query("SELECT * FROM probes")}
+        assert set(probes) == {"m:james bond 007 goldfinger", "m:alltagshelden"}
+        assert probes["m:james bond 007 goldfinger"]["minutes"] == 106
+        db.execute("UPDATE probes SET status='film' WHERE key='m:james bond 007 goldfinger'")
+        media = importer.collect(p, clf)
+        assert set(media) == {"m:james bond 007 goldfinger"} and media["m:james bond 007 goldfinger"]["kind"] == "film"
+    finally:
+        ROWS[:] = backup

@@ -4,14 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0b0f">
+  <meta name="color-scheme" content="dark">
+  <!-- iOS: installable as a full-screen web app ("Zum Home-Bildschirm") -->
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mediathek">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <title>{% block title %}Mediathek{% endblock %} · Mediathek → Plex</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v=4">
+  <link rel="stylesheet" href="/static/app.css?v=5">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}" hx-headers='{"X-Requested-With": "htmx"}'>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -52,7 +58,7 @@
   {% include "partials/status_bar.html" %}
   <form class="topsearch" action="/browse" method="get" role="search">
     <svg class="ico"><use href="#i-search"/></svg>
-    <input type="search" name="q" placeholder="Titel, Serie, Thema …" value="{{ request.query_params.get('q', '') }}" aria-label="Suche" autocomplete="off">
+    <input type="search" name="q" placeholder="Titel, Serie, Thema …" value="{{ request.query_params.get('q', '') }}" aria-label="Suche" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
   </form>
   <div class="topactions">
     <a href="/downloads" class="iconbtn {{ 'active' if path.startswith('/downloads') }}" aria-label="Downloads">

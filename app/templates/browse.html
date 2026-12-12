@@ -6,7 +6,7 @@
   <div class="browse-bar">
     <div class="searchfield">
       <svg class="ico"><use href="#i-search"/></svg>
-      <input id="q" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Titel, Serie, Thema suchen …" autocomplete="off" enterkeyhint="search">
+      <input id="q" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Titel, Serie, Thema suchen …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     </div>
     <div class="seg" role="radiogroup" aria-label="Typ">
       <label><input type="radio" name="kind" value="" {{ 'checked' if not filters.kind }}><span>Alle</span></label>

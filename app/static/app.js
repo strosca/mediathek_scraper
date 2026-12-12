@@ -41,22 +41,37 @@
     update();
   });
 
+  // page scroll lock while a sheet is open. iOS Safari ignores overflow:hidden on <body>,
+  // so the body is pinned with position:fixed and the scroll position restored afterwards.
+  let lockedY = null;
+  const lockScroll = () => {
+    if (lockedY !== null) return;
+    lockedY = window.scrollY;
+    Object.assign(document.body.style, { position: "fixed", top: -lockedY + "px", left: "0", right: "0", overflow: "hidden" });
+  };
+  const unlockScroll = () => {
+    if (lockedY === null) return;
+    Object.assign(document.body.style, { position: "", top: "", left: "", right: "", overflow: "" });
+    window.scrollTo(0, lockedY);
+    lockedY = null;
+  };
+
   // bottom sheet / side panel
   document.addEventListener("click", (e) => {
     const open = e.target.closest("[data-sheet-open]");
     if (open) {
       const sheet = document.getElementById(open.dataset.sheetOpen);
       sheet?.classList.add("open"); sheet?.setAttribute("aria-hidden", "false");
-      document.body.style.overflow = "hidden";
+      lockScroll();
     }
     if (e.target.closest("[data-sheet-close]")) {
       const sheet = e.target.closest(".sheet");
       sheet?.classList.remove("open"); sheet?.setAttribute("aria-hidden", "true");
-      document.body.style.overflow = "";
+      unlockScroll();
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") $$(".sheet.open").forEach((s) => { s.classList.remove("open"); document.body.style.overflow = ""; });
+    if (e.key === "Escape") $$(".sheet.open").forEach((s) => { s.classList.remove("open"); unlockScroll(); });
   });
 
   // range inputs: live value + filled track

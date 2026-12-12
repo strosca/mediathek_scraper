@@ -150,7 +150,7 @@
             <label><input type="radio" name="type" value="movie" {{ 'checked' if not is_series }}><span>Film</span></label>
             <label><input type="radio" name="type" value="tv" {{ 'checked' if is_series }}><span>Serie</span></label>
           </div>
-          <input type="search" name="q" value="{{ display_title(m) if is_series else m.title }}" placeholder="Titel suchen" aria-label="Titel">
+          <input type="search" name="q" value="{{ display_title(m) if is_series else m.title }}" placeholder="Titel suchen" aria-label="Titel" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
           <input type="number" name="year" value="{{ m.year or '' }}" placeholder="Jahr" aria-label="Jahr" inputmode="numeric" class="w-year">
           <button class="btn btn-primary"><svg><use href="#i-search"/></svg><span class="hide-sm">Suchen</span></button>
           <i class="spinner htmx-indicator" id="match-spin"></i>

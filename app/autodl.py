@@ -32,18 +32,52 @@ def rule_sql(cfg: dict) -> tuple[str, list]:
     return sql, params
 
 
-def candidates(cfg: dict | None = None, limit: int = 50) -> list:
-    """Media matching the rule that still have episodes/films never queued or downloaded."""
-    cfg = cfg or settings.get("auto_download")
+# an item that was never queued and is not on disk yet
+PENDING_ITEM = "i.available=1 AND i.downloaded_path IS NULL AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id)"
+PENDING_MEDIA = f"EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND {PENDING_ITEM})"
+
+
+def _base(cfg: dict) -> tuple[str, list] | None:
+    """FROM/WHERE clause for all available media matching the rule (None if the rule matches nothing)."""
     where, params = rule_sql(cfg)
     kinds = [k for k in cfg.get("kinds") or [] if k in ("film", "doku", "serie")]
     if not where or not kinds:
+        return None
+    return (f"FROM media m WHERE m.available=1 AND m.kind IN ({','.join('?' * len(kinds))}) AND {where}",
+            [*kinds, *params])
+
+
+def candidates(cfg: dict | None = None, limit: int = 50) -> list:
+    """Media matching the rule that still have episodes/films never queued or downloaded."""
+    cfg = cfg or settings.get("auto_download")
+    base = _base(cfg)
+    if not base:
         return []
-    sql = (f"SELECT m.* FROM media m WHERE m.available=1 AND m.kind IN ({','.join('?' * len(kinds))}) AND {where} "
-           "AND EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND i.available=1 AND i.downloaded_path IS NULL "
-           "            AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id)) "
-           "ORDER BY m.score DESC LIMIT ?")
-    return db.query(sql, [*kinds, *params, limit])
+    return db.query(f"SELECT m.* {base[0]} AND {PENDING_MEDIA} ORDER BY m.score DESC LIMIT ?", [*base[1], limit])
+
+
+def preview(cfg: dict, examples: int = 5) -> dict:
+    """What a rule would pull in: matching titles, how many are new, split by kind, and the top examples."""
+    out = {"total": 0, "new": 0, "by_kind": {}, "episodes": 0, "examples": [], "days": 0,
+           "per_run": max(1, int(cfg.get("max_per_run") or 1)), "valid": False}
+    base = _base(cfg)
+    if not base:
+        return out
+    sql, params = base
+    out["valid"] = True
+    out["total"] = db.query_one(f"SELECT COUNT(*) c {sql}", params)["c"]
+    rows = db.query(f"SELECT m.kind, COUNT(*) c {sql} AND {PENDING_MEDIA} GROUP BY m.kind", params)
+    out["by_kind"] = {r["kind"]: r["c"] for r in rows}
+    out["new"] = sum(out["by_kind"].values())
+    if out["by_kind"].get("serie"):
+        out["episodes"] = db.query_one(
+            f"SELECT COUNT(*) c FROM items i WHERE {PENDING_ITEM} AND i.media_id IN "
+            f"(SELECT m.id {sql} AND m.kind='serie')", params)["c"]
+    out["examples"] = db.query(
+        f"SELECT m.title, m.tmdb_title, m.year, m.tmdb_year, m.kind, m.imdb_rating, m.imdb_votes, m.rt_score "
+        f"{sql} AND {PENDING_MEDIA} ORDER BY m.score DESC LIMIT ?", [*params, examples])
+    out["days"] = -(-out["new"] // out["per_run"])
+    return out
 
 
 def parse_time(value: str | None) -> tuple[int, int]:

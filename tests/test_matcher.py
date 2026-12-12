@@ -208,3 +208,40 @@ def test_probe_reasons_and_review(monkeypatch, fake_apis):
     c.post(f"/probes/{review[0]['id']}/accept")
     assert db.query_one("SELECT status FROM probes WHERE key='m:tatort eine bessere welt'")["status"] == "film"
     assert db.kv_get("import_local") == "1"
+
+
+def test_autodl_preview(fake_apis):
+    add_media("m:arctic", "film", "Arctic", 2018)
+    add_media("s:tatort", "serie", "Tatort", items=(("Schock", None, None), ("Zweite", None, None)))
+    matcher.run_batch()
+    cfg = dict(settings.get("auto_download"), kinds=["film", "serie"], min_imdb=7.0, min_rt=85, mode="any",
+               min_votes=0, max_per_run=1, min_year=0)
+    pv = autodl.preview(cfg)
+    assert pv["valid"] and pv["total"] == 2 and pv["new"] == 2
+    assert pv["by_kind"] == {"film": 1, "serie": 1} and pv["episodes"] == 2 and pv["days"] == 2
+    assert pv["examples"][0]["title"] in ("Arctic", "Tatort")
+    # queued titles still match but are no longer new
+    settings.update({"auto_download": dict(cfg, enabled=True)})
+    autodl.run()
+    pv = autodl.preview(cfg)
+    assert pv["total"] == 2 and pv["new"] == 1
+    # no rating set or no kind selected: nothing would ever match
+    assert autodl.preview(dict(cfg, min_imdb=0, min_rt=0))["valid"] is False
+    assert autodl.preview(dict(cfg, kinds=[]))["valid"] is False
+
+
+def test_autodl_preview_endpoint(fake_apis):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    add_media("m:arctic", "film", "Arctic", 2018)
+    matcher.run_batch()
+    c = TestClient(app)
+    form = {"ad_mode": "any", "ad_kinds": "film", "ad_min_imdb": "6,5", "ad_min_rt": "0", "ad_min_votes": "0",
+            "ad_min_year": "0", "ad_max_per_run": "5"}
+    r = c.post("/settings/autodl-preview", data=form)
+    assert r.status_code == 200 and "Arctic" in r.text and "1 neu" in r.text and "Vorschau" in r.text
+    assert "0 neu" in c.post("/settings/autodl-preview", data=dict(form, ad_min_year="2019")).text
+    assert "Keine Regel" in c.post("/settings/autodl-preview", data=dict(form, ad_min_imdb="0")).text
+    # preview never saves
+    assert settings.get("auto_download")["min_imdb"] == 7.5
+    assert "gespeicherten Regeln" in c.get("/settings").text

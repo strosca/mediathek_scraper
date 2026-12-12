@@ -336,9 +336,30 @@ def settings_page(request: Request):
         **_jobs_ctx(), "s": s, "checks": checks, "all_channels": all_channels, "stats": catalog.stats(),
         "omdb_used": apis.omdb_used_today(), "last_import": db.kv_get("last_import"),
         "last_import_stats": db.kv_get("last_import_stats"), "ffmpeg": downloader.ffmpeg_bin(),
-        "autodl_preview": len(autodl.candidates(s["auto_download"], limit=500)),
+        "pv": autodl.preview(s["auto_download"]),
         "autodl_last_run": db.kv_get("autodl_last_run"),
     })
+
+
+def _autodl_from_form(form, current: dict) -> dict:
+    """Auto-download rule from the settings form; fields that were not submitted keep their current value."""
+    ad = dict(current)
+    if "ad_mode" in form:
+        ad["enabled"] = form.get("ad_enabled") == "on"
+        ad["kinds"] = form.getlist("ad_kinds")
+        ad["mode"] = "all" if form.get("ad_mode") == "all" else "any"
+    for k, cast in (("min_imdb", float), ("min_rt", float), ("min_votes", int), ("max_per_run", int),
+                    ("min_year", int)):
+        if f"ad_{k}" in form:
+            try:
+                ad[k] = cast(float(str(form.get(f"ad_{k}") or 0).replace(",", ".")))
+            except ValueError:
+                pass
+    if "ad_time" in form:
+        h, mi = autodl.parse_time(str(form["ad_time"]))
+        ad["time"] = f"{h:02d}:{mi:02d}"
+    ad["max_per_run"] = max(1, int(ad.get("max_per_run") or 1))
+    return ad
 
 
 @router.post("/settings")
@@ -367,22 +388,7 @@ async def settings_save(request: Request):
         new["disabled_channels"] = sorted(set(form.getlist("all_channels")) - enabled)
     if "exclude_topics" in form:
         new["exclude_topics"] = [l.strip() for l in str(form["exclude_topics"]).splitlines() if l.strip()]
-    ad = dict(settings.get("auto_download"))
-    if "ad_mode" in form:
-        ad["enabled"] = form.get("ad_enabled") == "on"
-        ad["kinds"] = form.getlist("ad_kinds")
-        ad["mode"] = "all" if form.get("ad_mode") == "all" else "any"
-    for k, cast in (("min_imdb", float), ("min_rt", float), ("min_votes", int), ("max_per_run", int),
-                    ("min_year", int)):
-        if f"ad_{k}" in form:
-            try:
-                ad[k] = cast(float(str(form.get(f"ad_{k}") or 0)))
-            except ValueError:
-                pass
-    if "ad_time" in form:
-        h, mi = autodl.parse_time(str(form["ad_time"]))
-        ad["time"] = f"{h:02d}:{mi:02d}"
-    ad["max_per_run"] = max(1, int(ad.get("max_per_run") or 1))
+    ad = _autodl_from_form(form, settings.get("auto_download"))
     new["auto_download"] = ad
     if "max_concurrent_downloads" in new:
         new["max_concurrent_downloads"] = min(max(new["max_concurrent_downloads"], 1), 8)
@@ -407,6 +413,13 @@ async def settings_save(request: Request):
         jobs.trigger("match")
     flash(request, " ".join(msgs), "ok" if len(msgs) == 1 or "Filter" in msgs[-1] else "warn")
     return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/autodl-preview", response_class=HTMLResponse)
+async def autodl_preview(request: Request):
+    """Live count while editing the auto-download rule (nothing is saved)."""
+    cfg = _autodl_from_form(await request.form(), settings.get("auto_download"))
+    return render(request, "partials/autodl_preview.html", {"pv": autodl.preview(cfg), "live": True})
 
 
 @router.post("/settings/check-path", response_class=HTMLResponse)

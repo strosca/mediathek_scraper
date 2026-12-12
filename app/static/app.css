@@ -647,3 +647,11 @@ a, button, label, summary { -webkit-tap-highlight-color: transparent; }
 @media (display-mode: standalone) {
   .toasts { bottom: calc(var(--tabbar-h) + var(--safe-b) + 18px); }
 }
+
+/* auto-download live preview */
+.ad-preview { transition: opacity .2s; }
+.ad-preview.htmx-request { opacity: .5; }
+.ad-examples { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.ad-examples li { display: flex; justify-content: space-between; gap: 12px; }
+.ad-examples li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-examples li > span:last-child { flex-shrink: 0; }

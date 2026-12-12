@@ -1,0 +1,24 @@
+{%- macro n(x) %}{{ '{:,}'.format(x or 0).replace(',', '.') }}{% endmacro -%}
+{%- set kind_word = {'film': ('Film', 'Filme'), 'doku': ('Doku', 'Dokus'), 'serie': ('Serie', 'Serien')} -%}
+{% if not pv.valid %}
+<p class="small muted"><svg class="ico-inline"><use href="#i-info"/></svg> Keine Regel gesetzt: Wähle mindestens eine Art und eine Mindestwertung (IMDb oder Rotten Tomatoes).</p>
+{% else %}
+<p class="small"><svg class="ico-inline"><use href="#i-info"/></svg>
+  Mit {{ 'diesen' if live else 'den gespeicherten' }} Regeln passen <b>{{ n(pv.total) }}</b> Titel,
+  davon {{ 'wäre' if pv.new == 1 else 'wären' }} <b class="{{ 'warn' if pv.new > 50 }}">{{ n(pv.new) }} neu</b>{% if pv.total > pv.new %} (Rest schon geladen oder in der Warteschlange){% endif %}.
+</p>
+{% if pv.new %}
+<p class="small muted">
+  {%- for k, c in pv.by_kind.items() %}{{ c }} {{ kind_word[k][0] if c == 1 else kind_word[k][1] }}{% if k == 'serie' and pv.episodes %} ({{ n(pv.episodes) }} Folgen){% endif %}{{ ' · ' if not loop.last }}{% endfor %}
+  · bei max. {{ pv.per_run }} pro Tag in ca. <b>{{ pv.days }} {{ 'Tag' if pv.days == 1 else 'Tagen' }}</b> abgearbeitet{% if pv.new > 50 %}. <span class="warn">Das ist viel – eventuell Regeln verschärfen.</span>{% endif %}
+</p>
+<ul class="ad-examples small">
+  {% for m in pv.examples %}
+  <li><span>{{ display_title(m) }}{% if display_year(m) %} <span class="muted">({{ display_year(m) }})</span>{% endif %}</span>
+    <span class="muted">{% if m.imdb_rating %}IMDb {{ '%.1f'|format(m.imdb_rating)|replace('.', ',') }}{% if m.imdb_votes %} · {{ n(m.imdb_votes) }}{% endif %}{% endif %}{% if m.rt_score %}{{ ' · ' if m.imdb_rating }}RT {{ m.rt_score|int }} %{% endif %}</span></li>
+  {% endfor %}
+  {% if pv.new > pv.examples|length %}<li class="muted">… und {{ n(pv.new - pv.examples|length) }} weitere</li>{% endif %}
+</ul>
+{% endif %}
+{% if live %}<p class="hint">Vorschau – wird erst beim Speichern übernommen.</p>{% endif %}
+{% endif %}

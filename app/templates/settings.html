@@ -110,7 +110,9 @@
         <label class="switch"><input type="checkbox" name="ad_enabled" {{ 'checked' if s.auto_download.enabled }} data-toggle-target="#ad-body"><span class="switch-ui"></span><span class="sr-only">Aktiv</span></label>
       </div>
       <p class="muted small">Einmal am Tag werden Titel ab einer bestimmten Wertung automatisch in die Warteschlange gestellt. Standardmäßig aus.</p>
-      <div id="ad-body" class="{{ '' if s.auto_download.enabled else 'is-off' }}">
+      <div id="ad-body" class="{{ '' if s.auto_download.enabled else 'is-off' }}"
+           hx-post="/settings/autodl-preview" hx-trigger="input delay:400ms, change" hx-sync="this:replace"
+           hx-target="#ad-preview" hx-indicator="#ad-preview" hx-swap="innerHTML">
         <div class="field">
           <label>Für</label>
           <div class="checks">
@@ -142,7 +144,8 @@
           <div class="field"><label for="f-adt">Täglich prüfen um</label><input id="f-adt" type="time" name="ad_time" value="{{ s.auto_download.time or '06:00' }}"></div>
           <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
         </div>
-        <p class="small"><svg class="ico-inline"><use href="#i-info"/></svg> Mit den gespeicherten Regeln kämen aktuell <b>{{ autodl_preview }}{% if autodl_preview >= 500 %}+{% endif %}</b> Titel in Frage. Bei Serien werden alle verfügbaren Folgen geladen.</p>
+        <div id="ad-preview" class="ad-preview" aria-live="polite">{% include "partials/autodl_preview.html" %}</div>
+        <p class="small muted">Bei Serien werden alle verfügbaren Folgen geladen.</p>
       </div>
     </section>
 

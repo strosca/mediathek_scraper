@@ -24,11 +24,19 @@ DROP_RE = re.compile(
     r"klare sprache|leichte sprache",
     re.I,
 )
+# always dropped by topic; the rest of DROP_RE only if the topic is not a film collection
+# ("Spielfilm-Highlights" yes, "Super League - Highlights" no)
+DROP_TOPIC_RE = re.compile(
+    r"audiodeskription|\(ad\)|hörfassung|hoerfassung|gebärdensprache|\(dgs\)|\bdgs\b|"
+    r"trailer|teaser|making[- ]of|klare sprache|leichte sprache",
+    re.I,
+)
 # daily shows: "heute journal vom 6. Dezember 2022", "Sendung vom 24.05.2025"
 DAILY_RE = re.compile(r"\b(?:vom|am)\s+\d{1,2}\.\s?(?:\d{1,2}\.|[a-zä]+)\s?\d{2,4}\b", re.I)
 
 # --- variants that are kept but deprioritised -------------------------------------------
-OV_RE = re.compile(r"\s*\((?:[^)]*\b(?:originalversion|originalfassung|OV|OmU|OmdU|englisch\w*|english)\b[^)]*)\)", re.I)
+OV_RE = re.compile(r"\s*\((?:[^)]*\b(?:originalversion|originalfassung|OV|OmU|OmdU|englisch\w*|english|französisch\w*|"
+                   r"italienisch\w*|spanisch\w*|dänisch\w*|schwedisch\w*|norwegisch\w*)\b[^)]*)\)", re.I)
 UT_RE = re.compile(r"\s*\((?:mit untertitel\w*|UT|untertitelt)\)", re.I)
 NOISE_RE = re.compile(r"\s*(?:\|\s*(?:film|spielfilm|doku|dokumentation)\b.*$|"
                       r"\s[-–]\s(?:spielfilm|fernsehfilm|film|kinofilm)$|\((?:kinofilm|spielfilm|fernsehfilm)\))", re.I)
@@ -44,9 +52,13 @@ DATE_SUFFIX_RE = re.compile(r"\s*[·•]\s*\d{1,2}\.\d{1,2}\.\d{2,4}")
 NUM_PAREN_RE = re.compile(r"^(.+?)\s\((\d{1,3})\)\s*(?:[-–:]\s*(.+))?$")
 # 3sat: "Seraphim Falls - Gnadenlose Jagd - Spielfilm, USA 2006"
 TITLE_GENRE_SUFFIX_RE = re.compile(
-    r"\s[-–]\s(?:Spielfilm|Fernsehfilm|Kinofilm|Film|Komödie|Tragikomödie|Drama|Thriller|Krimi|"
+    r"\s[-–]\s(Spielfilm|Fernsehfilm|Kinofilm|Film|Komödie|Tragikomödie|Drama|Thriller|Krimi|"
     r"Dokumentarfilm|Dokumentation|Animationsfilm|Western|Liebesfilm|Psychothriller|Kriminalfilm)"
     r"\b(?:,?\s[^,]{2,60}?)??(?:,?\s((?:19|20)\d{2}))?\s*$", re.I)
+DOC_GENRE_RE = re.compile(r"^(?:dokumentarfilm|dokumentation)$", re.I)
+# cinema releases: fiction in a named topic is then a film of a film series
+# ("James Bond 007 - In tödlicher Mission - Spielfilm, Großbritannien 1981"), not an episode like Tatort
+KINO_RE = re.compile(r"\b(?:spielfilm|kinofilm)\b", re.I)
 
 # --- type hints --------------------------------------------------------------------------
 FILM_DESC_RE = re.compile(
@@ -103,6 +115,7 @@ class Candidate:
     variant: str          # '' | ov | ut
     named_topic: bool     # series derived from a named topic (e.g. "Tatort")
     entry: Entry
+    weak: bool = False    # no type hint at all: only kept as extra source of a film found elsewhere
 
     @property
     def media_key(self) -> str:
@@ -148,7 +161,8 @@ class Classifier:
             return None
         if e.channel.lower() in self.disabled:
             return None
-        if DROP_RE.search(e.title) or DROP_RE.search(e.topic):
+        if DROP_RE.search(e.title) or DROP_TOPIC_RE.search(e.topic) or \
+                (DROP_RE.search(e.topic) and not FILM_TOPIC_RE.search(e.topic)):
             return None
         if self.exclude and self.exclude.search(e.topic):
             return None
@@ -163,9 +177,11 @@ class Classifier:
             title = UT_RE.sub("", title)
         title = NOISE_RE.sub("", title).strip()
         suffix_year = None
+        suffix_genre = ""
         m = TITLE_GENRE_SUFFIX_RE.search(title)
         if m:
-            suffix_year = int(m.group(1)) if m.group(1) else None
+            suffix_genre = m.group(1)
+            suffix_year = int(m.group(2)) if m.group(2) else None
             title = title[: m.start()].strip()
         if not title:
             return None
@@ -174,8 +190,13 @@ class Classifier:
         topic = e.topic.strip()
         container = bool(CONTAINER_RE.search(topic))
         film_desc = FILM_DESC_RE.match(desc)
-        filmish = bool(film_desc) or bool(FILM_TOPIC_RE.search(topic))
-        docish = bool(DOC_TOPIC_RE.search(topic) or DOC_DESC_RE.match(desc))
+        suffix_doc = bool(DOC_GENRE_RE.match(suffix_genre))
+        # a bare "Film" suffix is no hint: 3sat docs read "Nikola Tesla - Film von Martin Becker"
+        suffix_fiction = bool(suffix_genre) and not suffix_doc and suffix_genre.lower() != "film"
+        filmish = bool(film_desc) or bool(FILM_TOPIC_RE.search(topic)) or suffix_fiction
+        docish = bool(DOC_TOPIC_RE.search(topic) or DOC_DESC_RE.match(desc)) or suffix_doc
+        # only the 3sat title suffix: ARD describes its crime series as "Spielfilm Deutschland 2021" too
+        kino = bool(KINO_RE.search(suffix_genre))
         if DAILY_RE.search(title) and not filmish:
             return None
 
@@ -226,7 +247,7 @@ class Classifier:
                              ep["episode"], year, orig_title, variant, named, e)
 
         if filmish:
-            if not container and topic and norm(topic) != norm(title):
+            if not container and topic and norm(topic) != norm(title) and not kino:
                 # fiction in a named topic: crime series like Tatort, Polizeiruf 110, ...
                 # ("Tatort: Der Mörder in mir" or just "Der Mörder in mir" in topic "Tatort")
                 if e.duration < self.min_episode:
@@ -241,6 +262,10 @@ class Classifier:
             if e.duration < self.min_doku:
                 return None
             return Candidate("doku", True, title, None, None, None, year, orig_title, variant, False, e)
+        if e.duration >= self.min_film:
+            # 3sat "James Bond 007 - Goldfinger" (topic "James Bond 007", plot-only description): kept only
+            # if the same title is a film elsewhere in the list (importer.collect)
+            return Candidate("film", False, title, None, None, None, year, orig_title, variant, False, e, weak=True)
         return None
 
 

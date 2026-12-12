@@ -27,6 +27,31 @@ def test_3sat_title_suffix_gives_year(clf):
     assert (c.kind, c.name, c.year) == ("film", "Arctic", 2018)
 
 
+def test_film_collection_topic_with_highlights(clf):
+    c = clf.classify(entry("Spielfilm-Highlights", "James Bond 007 - Goldfinger", minutes=105, channel="ZDF",
+                           desc="James Bond erhält den Auftrag, den Geschäftsmann Auric Goldfinger zu überwachen."))
+    assert (c.kind, c.name, c.weak) == ("film", "James Bond 007 - Goldfinger", False)
+    assert clf.classify(entry("Super League - Highlights", "FC Basel - FC Zürich", minutes=95, channel="SRF")) is None
+
+
+def test_film_series_topic_with_3sat_suffix(clf):
+    c = clf.classify(entry("James Bond 007", "James Bond 007 - In tödlicher Mission - Spielfilm, Großbritannien 1981",
+                           minutes=122, channel="3Sat"))
+    assert (c.kind, c.name, c.year, c.weak) == ("film", "James Bond 007 - In tödlicher Mission", 1981, False)
+
+
+def test_3sat_doku_film_von_suffix_stays_doku(clf):
+    c = clf.classify(entry("Terra X", "Faszination Wasser: Seen - Film von Claudia Ruby (S01/E10)", minutes=43,
+                           channel="3Sat"))
+    assert c.kind == "doku" and c.is_doku
+
+
+def test_untyped_entry_is_weak_film(clf):
+    c = clf.classify(entry("James Bond 007", "James Bond 007 - Skyfall", minutes=137, channel="3Sat",
+                           desc="James Bond verfolgt den Auftragsmörder Patrice durch Istanbul."))
+    assert (c.kind, c.weak) == ("film", True)
+
+
 def test_crime_series_named_topic(clf):
     c = clf.classify(entry("Tatort", "Schock", desc="Fernsehfilm Österreich 2017 Einen angekündigten Doppelmord"))
     assert (c.kind, c.name, c.ep_title, c.year) == ("serie", "Tatort", "Schock", 2017)

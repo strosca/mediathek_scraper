@@ -35,16 +35,30 @@ def _filter_hash() -> str:
 def collect(path: Path, clf: Classifier) -> dict[str, dict]:
     """Classify all entries and group them into media -> items -> candidates."""
     media: dict[str, dict] = {}
+    weak: list[Candidate] = []
     n = 0
     for entry in iter_entries(path):
         n += 1
         c = clf.classify(entry)
         if c is None:
             continue
+        if c.weak:
+            weak.append(c)
+            continue
         m = media.setdefault(c.media_key, {"cands": [], "items": defaultdict(list)})
         m["cands"].append(c)
         m["items"][c.item_key()].append(c)
-    log.info("Filmliste: %d Einträge gelesen, %d Titel nach Filter", n, len(media))
+    # entries without any type hint join a film of the same title found elsewhere
+    # (3sat "James Bond 007 - Goldfinger" next to ZDF "Spielfilm-Highlights"), otherwise they are dropped
+    added = 0
+    for c in weak:
+        m = media.get(c.media_key)
+        if m and any(x.kind == "film" for x in m["cands"]):
+            m["cands"].append(c)
+            m["items"][c.item_key()].append(c)
+            added += 1
+    log.info("Filmliste: %d Einträge gelesen, %d Titel nach Filter (+%d Quellen ohne Typ-Hinweis)",
+             n, len(media), added)
 
     for m in media.values():
         cands = m["cands"]

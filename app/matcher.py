@@ -242,24 +242,33 @@ PROBE_MAX_RUNTIME_DIFF = 15  # minutes; TV runs ~4 % faster than cinema (PAL spe
 PROBE_RECHECK_DAYS = 90
 
 
-def probe_accepts(probe, cand: dict | None) -> bool:
-    """Strict check for untyped titles: same title, known film, matching runtime and year."""
+def probe_check(probe, cand: dict | None) -> tuple[bool, str]:
+    """Strict check for untyped titles: same title, known film, matching runtime and year.
+    Returns (accepted, reason) – the reason is shown in the settings so rejections can be reviewed."""
     if not cand:
-        return False
+        return False, "kein Film mit diesem Titel bei TMDB"
     title = probe["title"]
     names = [title] + [title.split(sep, 1)[1].strip() for sep in (" - ", " – ", ": ") if sep in title]
     ctitles = [c for c in (cand.get("title"), cand.get("original_title")) if c]
-    if not ctitles or max(similarity(n, c) for n in names for c in ctitles) < PROBE_MIN_SIM:
-        return False
-    if int(cand.get("vote_count") or 0) < PROBE_MIN_VOTES:
-        return False
+    sim = max((similarity(n, c) for n in names for c in ctitles), default=0)
+    if sim < PROBE_MIN_SIM:
+        return False, f"Titel weicht ab ({round(sim * 100)} %)"
+    votes = int(cand.get("vote_count") or 0)
+    if votes < PROBE_MIN_VOTES:
+        return False, f"kaum bekannt ({votes} Stimmen)"
     runtime = cand.get("_runtime")
-    if not runtime or not probe["minutes"] or abs(runtime - probe["minutes"]) > PROBE_MAX_RUNTIME_DIFF:
-        return False
+    if not runtime or not probe["minutes"]:
+        return False, "Laufzeit unbekannt"
+    if abs(runtime - probe["minutes"]) > PROBE_MAX_RUNTIME_DIFF:
+        return False, f"Laufzeit {probe['minutes']} statt {runtime} Min."
     date = cand.get("release_date") or ""
     if probe["year"] and date[:4].isdigit() and abs(int(date[:4]) - probe["year"]) > 1:
-        return False
-    return True
+        return False, f"Jahr {probe['year']} statt {date[:4]}"
+    return True, ""
+
+
+def probe_accepts(probe, cand: dict | None) -> bool:
+    return probe_check(probe, cand)[0]
 
 
 def run_probes(limit: int = 60, deadline: float = 120) -> dict:
@@ -267,16 +276,20 @@ def run_probes(limit: int = 60, deadline: float = 120) -> dict:
     stats = {"probes_checked": 0, "probes_found": 0}
     t0 = time.time()
     recheck = int(time.time()) - PROBE_RECHECK_DAYS * 86400
-    rows = db.query("SELECT * FROM probes WHERE status='pending' OR (status='no' AND checked_at < ?) "
+    # rejections from before reasons were stored are checked again (answers come from the TMDB cache)
+    rows = db.query("SELECT * FROM probes WHERE status='pending' OR (status='no' AND (checked_at < ? OR reason IS NULL)) "
                     "ORDER BY status='no', last_seen DESC LIMIT ?", (recheck, limit))
     for p in rows:
         if time.time() - t0 > deadline:
             break
         cand, score = best_match("movie", title_variants(p["title"], None), p["year"], p["minutes"])
-        ok = probe_accepts(p, cand)
-        db.execute("UPDATE probes SET status=?, tmdb_id=?, score=?, checked_at=? WHERE key=?",
+        ok, reason = probe_check(p, cand)
+        date = (cand or {}).get("release_date") or ""
+        db.execute("UPDATE probes SET status=?, tmdb_id=?, score=?, checked_at=?, reason=?, cand_title=?, "
+                   "cand_year=?, cand_votes=?, cand_runtime=? WHERE key=?",
                    ("film" if ok else "no", cand["id"] if cand else None, round(score, 3), int(time.time()),
-                    p["key"]))
+                    reason or None, (cand or {}).get("title"), int(date[:4]) if date[:4].isdigit() else None,
+                    (cand or {}).get("vote_count"), (cand or {}).get("_runtime"), p["key"]))
         stats["probes_checked"] += 1
         if ok:
             stats["probes_found"] += 1

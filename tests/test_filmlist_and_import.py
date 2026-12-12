@@ -88,3 +88,13 @@ def test_untyped_film_via_probe(tmp_path, clean_db):
         assert set(media) == {"m:james bond 007 goldfinger"} and media["m:james bond 007 goldfinger"]["kind"] == "film"
     finally:
         ROWS[:] = backup
+
+
+def test_local_reimport_does_not_download(clean_db, monkeypatch):
+    from app.config import config
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    write_list(config.data_dir / "Filmliste-akt.xz")
+    monkeypatch.setattr(importer, "download_filmlist", lambda *a, **k: (_ for _ in ()).throw(AssertionError("download")))
+    stats = importer.run_import(force=True, local=True)
+    assert stats["media_new"] == 2  # Tatort + Arctic from the file on disk
+    assert db.kv_get("last_import") is None  # the scheduled update still runs on time

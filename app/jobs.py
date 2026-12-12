@@ -67,8 +67,12 @@ async def import_loop() -> None:
     while True:
         interval = max(1.0, float(settings.get("update_interval_hours"))) * 3600
         last = float(db.kv_get("last_import", "0"))
-        if forced or time.time() - last >= interval or importer.filter_changed():
-            await job.run(importer.run_import, forced)
+        due = time.time() - last >= interval
+        if forced or due or importer.filter_changed():
+            # "local": re-read the film list already on disk (new films from the TMDB search), no download
+            local = db.kv_get("import_local") == "1" and not due
+            db.kv_set("import_local", 0)
+            await job.run(importer.run_import, forced, local)
             JOBS["match"].trigger.set()
         forced = await _wait(job, 60)
 
@@ -79,12 +83,23 @@ async def match_loop() -> None:
     while True:
         res = await job.run(matcher.run_batch)
         busy = bool(res) and any(res.values())
-        # films confirmed by the TMDB safety net: import them once all pending titles are checked
-        if int(db.kv_get("probes_new", "0")) > 0 and not JOBS["import"].running and \
-                await asyncio.to_thread(matcher.probes_pending) == 0:
-            db.kv_set("probes_new", 0)
-            JOBS["import"].trigger.set()
+        # films confirmed by the TMDB search: bring them into the catalogue in batches (every 25 finds,
+        # at least hourly, and at the end of the run) instead of only after thousands of checks
+        new = int(db.kv_get("probes_new", "0"))
+        if new and not JOBS["import"].running:
+            since = time.time() - float(db.kv_get("probes_import_at", "0"))
+            if new >= 25 or since > 3600 or await asyncio.to_thread(matcher.probes_pending) == 0:
+                request_local_import()
         await _wait(job, 5 if busy else 300)
+
+
+def request_local_import() -> None:
+    """Re-read the film list on disk (no download), e.g. after films were confirmed by the TMDB search."""
+    db.kv_set("probes_new", 0)
+    db.kv_set("probes_import_at", int(time.time()))
+    db.kv_set("import_local", 1)
+    if "import" in JOBS:
+        JOBS["import"].trigger.set()
 
 
 async def imdb_loop() -> None:

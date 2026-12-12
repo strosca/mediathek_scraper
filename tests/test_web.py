@@ -129,3 +129,53 @@ def test_settings_overview_shows_progress_and_api_usage(clean_db):
     for html in (c.get("/settings").text, c.get("/jobs").text):
         assert "Filmsuche" in html and "Goldfinger" in html and "IMDb-Datensatz" in html
         assert "<b>7</b> Anfragen" in html and "3 aus dem Cache" in html
+
+
+def test_failed_download_retries_with_other_source(clean_db):
+    from app import downloader
+    mid, iid = seed()
+    db.execute("INSERT INTO sources(item_id, channel, url, url_hd, variant) VALUES(?, 'SRF', 'https://srf/sd.m3u8', "
+               "'https://srf/hd.m3u8', '')", (iid,))
+    did = downloader.enqueue(iid)
+    m = downloader.manager
+    first = downloader.select_source(iid)
+    for attempt in (1, 2, 3):
+        assert m._claim() == did
+        src = downloader.select_source(iid, exclude=set(
+            (db.query_one("SELECT failed_urls FROM downloads WHERE id=?", (did,))["failed_urls"] or "").split("\n")))
+        db.execute("UPDATE downloads SET url=? WHERE id=?", (src["url"], did))
+        if attempt == 2:
+            assert src["url"] != first["url"]  # the retry uses another source
+        m._failed(did, "Stream hängt")
+        status = db.query_one("SELECT status, error FROM downloads WHERE id=?", (did,))
+        assert status["status"] == ("failed" if attempt == 3 else "queued")
+    # manual retry starts a fresh round
+    downloader.retry(did)
+    assert db.query_one("SELECT status, attempts FROM downloads WHERE id=?", (did,))["attempts"] == 0
+
+
+def test_stalled_ffmpeg_is_killed(clean_db, tmp_path, monkeypatch):
+    """ffmpeg that stops delivering data must not block a download slot forever."""
+    import subprocess
+    import sys
+    import pytest
+    from app import downloader
+    fake = tmp_path / "fake_ffmpeg.py"
+    fake.write_text("import sys, time\n"
+                    "for i in range(3):\n"
+                    "    print(f'out_time_us={(i + 1) * 1000000}', flush=True)\n"
+                    "    print(f'total_size={(i + 1) * 100000}', flush=True)\n"
+                    "    print('progress=continue', flush=True)\n"
+                    "    time.sleep(0.2)\n"
+                    "time.sleep(60)\n", encoding="utf-8")
+    real_popen = subprocess.Popen
+    monkeypatch.setattr(downloader.subprocess, "Popen", lambda cmd, **kw: real_popen([sys.executable, str(fake)], **kw))
+    monkeypatch.setattr(downloader, "ffmpeg_bin", lambda: "ffmpeg")
+    monkeypatch.setattr(downloader, "STALL_SECONDS", 1)
+    monkeypatch.setattr(downloader.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(downloader.httpx.HTTPError("x")))
+    mid, iid = seed()
+    did = downloader.enqueue(iid)
+    t0 = time.time()
+    with pytest.raises(RuntimeError, match="Stream hängt"):
+        downloader.manager._ffmpeg(did, "https://x/master.m3u8", tmp_path / "out.mp4", 5800)
+    assert time.time() - t0 < 20

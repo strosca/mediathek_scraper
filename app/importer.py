@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import db, settings
 from .classify import Candidate, Classifier, norm
+from .config import config
 from .filmlist import FILMLIST_URL, download_filmlist, iter_entries
 
 log = logging.getLogger(__name__)
@@ -233,10 +234,16 @@ def refresh_expiry_aggregate() -> None:
                         WHERE agg.media_id = media.id""")
 
 
-def run_import(force: bool = False) -> dict:
+def run_import(force: bool = False, local: bool = False) -> dict:
+    """local: use the film list already on disk (no download, does not count as the scheduled update)."""
     t0 = time.time()
     url = settings.get("filmlist_url") or FILMLIST_URL
-    path, changed = download_filmlist(url, force=force)
+    local_file = config.data_dir / "Filmliste-akt.xz"
+    if local and local_file.exists():
+        path, changed, force = local_file, False, True
+    else:
+        local = False
+        path, changed = download_filmlist(url, force=force)
     fh = _filter_hash()
     if not changed and not force and db.kv_get("filter_hash") == fh and db.kv_get("last_import"):
         log.info("Import übersprungen: Filmliste und Filter unverändert")
@@ -245,7 +252,8 @@ def run_import(force: bool = False) -> dict:
     stats = store(media)
     db.analyze()  # keep query planner statistics in line with the new data
     db.kv_set("filter_hash", fh)
-    db.kv_set("last_import", int(time.time()))
+    if not local:
+        db.kv_set("last_import", int(time.time()))
     stats["seconds"] = round(time.time() - t0, 1)
     db.kv_set("last_import_stats", json.dumps(stats))
     log.info("Import fertig: %s", stats)

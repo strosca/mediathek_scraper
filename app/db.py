@@ -229,9 +229,24 @@ def kv_set(key: str, value) -> None:
             (key, str(value)))
 
 
+# columns added after the first release: (table, column, declaration)
+MIGRATIONS = [
+    ("downloads", "failed_urls", "TEXT"),
+    ("probes", "reason", "TEXT"),
+    ("probes", "cand_title", "TEXT"),
+    ("probes", "cand_year", "INTEGER"),
+    ("probes", "cand_votes", "INTEGER"),
+    ("probes", "cand_runtime", "INTEGER"),
+]
+
+
 def init_db() -> None:
     conn = get_conn()
     conn.executescript(SCHEMA)
+    for table, col, decl in MIGRATIONS:
+        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
     conn.commit()
     # without statistics the planner picks low-selectivity indexes (e.g. items.available)
     # and scans all items per card – collect them once if missing

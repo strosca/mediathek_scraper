@@ -23,6 +23,8 @@ QUALITY_LABEL = {"url_hd": "HD", "url": "SD", "url_low": "niedrig"}
 # upper bound for HLS variant selection per quality setting
 MAX_HEIGHT = {"hd": 1080, "sd": 576, "low": 360}
 VARIANT_PRIO = {"": 0, "ut": 1, "ov": 2}
+MAX_ATTEMPTS = 3      # a failed download is retried automatically (other source if there is one)
+STALL_SECONDS = 120   # no new data for this long -> the download is aborted instead of blocking a slot
 
 _STREAM_INF = re.compile(r"#EXT-X-STREAM-INF:(.*)")
 
@@ -73,15 +75,16 @@ def ffmpeg_bin() -> str | None:
     return shutil.which("ffmpeg")
 
 
-def select_source(item_id: int, pref: str | None = None) -> dict | None:
-    """Best source for an item: preferred quality first, then variant (German > UT > OV), then channel rank."""
+def select_source(item_id: int, pref: str | None = None, exclude: set[str] | frozenset = frozenset()) -> dict | None:
+    """Best source for an item: preferred quality first, then variant (German > UT > OV), then channel rank.
+    exclude: URLs that already failed (retry with the next best source)."""
     pref = pref or settings.get("quality")
     order = QUALITY_ORDER.get(pref, QUALITY_ORDER["hd"])
     sources = db.query("SELECT * FROM sources WHERE item_id=?", (item_id,))
     best = None
     for s in sources:
         for qi, field in enumerate(order):
-            if s[field]:
+            if s[field] and s[field] not in exclude:
                 key = (qi, VARIANT_PRIO.get(s["variant"], 3), ".m3u8" in s[field], -(s["size_mb"] or 0))
                 if best is None or key < best[0]:
                     best = (key, {"url": s[field], "quality": QUALITY_LABEL[field], "sub": s["url_sub"],
@@ -127,8 +130,9 @@ def enqueue_media(media_id: int, origin: str = "manual") -> int:
 
 
 def retry(download_id: int) -> None:
+    # manual retry: fresh set of attempts; sources that failed before are tried last
     db.execute("UPDATE downloads SET status='queued', error=NULL, progress=0, bytes_done=0, started_at=NULL, "
-               "finished_at=NULL WHERE id=? AND status IN ('failed','cancelled')", (download_id,))
+               "finished_at=NULL, attempts=0 WHERE id=? AND status IN ('failed','cancelled')", (download_id,))
 
 
 def _temp_files(download_id: int) -> list[Path]:
@@ -204,8 +208,9 @@ class DownloadManager:
 
     def _claim(self) -> int | None:
         with db.tx() as conn:
-            row = conn.execute("SELECT id FROM downloads WHERE status='queued' ORDER BY origin='auto', id LIMIT 1"
-                               ).fetchone()
+            # retries go behind fresh downloads, so one broken stream cannot hold up the queue
+            row = conn.execute("SELECT id FROM downloads WHERE status='queued' ORDER BY origin='auto', attempts, id "
+                               "LIMIT 1").fetchone()
             if not row:
                 return None
             conn.execute("UPDATE downloads SET status='running', started_at=?, attempts=attempts+1, error=NULL "
@@ -232,12 +237,26 @@ class DownloadManager:
                 log.info("Download %d abgebrochen", job)
             except Exception as e:  # noqa: BLE001 - report every failure in the UI
                 log.exception("Download %d fehlgeschlagen", job)
-                db.execute("UPDATE downloads SET status='failed', error=?, finished_at=? WHERE id=?",
-                           (str(e)[:500] or e.__class__.__name__, int(time.time()), job))
+                self._failed(job, str(e)[:500] or e.__class__.__name__)
             finally:
                 with self._lock:
                     self._cancel.discard(job)
                     self._procs.pop(job, None)
+
+    def _failed(self, job: int, msg: str) -> None:
+        """Retry automatically (next time with another source, if any) until MAX_ATTEMPTS, then give up."""
+        d = db.query_one("SELECT attempts, url, failed_urls FROM downloads WHERE id=?", (job,))
+        failed = [u for u in (d["failed_urls"] or "").split("\n") if u]
+        if d["url"] and d["url"] not in failed:
+            failed.append(d["url"])
+        if d["attempts"] < MAX_ATTEMPTS and "Keine Quelle" not in msg:
+            log.info("Download %d: Versuch %d fehlgeschlagen, wird wiederholt", job, d["attempts"])
+            db.execute("UPDATE downloads SET status='queued', error=?, failed_urls=?, progress=0, bytes_done=0, "
+                       "speed=NULL WHERE id=?",
+                       (f"Versuch {d['attempts']} fehlgeschlagen: {msg}", "\n".join(failed), job))
+        else:
+            db.execute("UPDATE downloads SET status='failed', error=?, failed_urls=?, finished_at=? WHERE id=?",
+                       (msg, "\n".join(failed), int(time.time()), job))
 
     # --------------------------------------------------------------------------- one job
     def _check_cancel(self, job: int) -> None:
@@ -247,7 +266,9 @@ class DownloadManager:
     def _run(self, job: int) -> None:
         d = db.query_one("SELECT * FROM downloads WHERE id=?", (job,))
         item_id = d["item_id"]
-        src = select_source(item_id)
+        failed = {u for u in (d["failed_urls"] or "").split("\n") if u}
+        # retry: another source/quality if there is one, otherwise the same again
+        src = select_source(item_id, exclude=failed) or select_source(item_id)
         if not src:
             raise RuntimeError("Keine Quelle verfügbar")
         final = target_path(item_id)
@@ -262,6 +283,8 @@ class DownloadManager:
         tmp_dir = Path(settings.get("temp_dir"))
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp = tmp_dir / f"dl-{job}.mp4.part"
+        if d["url"] and d["url"] != src["url"] and tmp.exists():
+            tmp.unlink()  # partial file of another source: cannot be resumed with this one
         log.info("Download %d: %s -> %s", job, src["url"], final)
 
         duration = (db.query_one("SELECT duration FROM items WHERE id=?", (item_id,)) or {"duration": 0})["duration"]
@@ -357,6 +380,7 @@ class DownloadManager:
             log.debug("Master-Playlist nicht lesbar (%s), nehme Standard-Mapping", e)
         cmd = [exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
                "-user_agent", "Mozilla/5.0 mediathek-plex/1.0",
+               "-rw_timeout", "30000000",  # µs: give up on a dead connection instead of waiting forever
                "-i", url, *maps, "-c", "copy", "-bsf:a", "aac_adtstoasc",
                "-movflags", "+faststart", "-f", "mp4", "-progress", "pipe:1", "-nostats", str(tmp)]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -369,11 +393,27 @@ class DownloadManager:
         last = 0.0
         out_us = 0
         size = 0
+        # watchdog: ffmpeg prints nothing while it waits for the network, so the loop below would block;
+        # a second thread kills it when no new data arrived for STALL_SECONDS
+        state = {"grew": time.time(), "stalled": False, "done": False}
+
+        def watchdog():
+            while not state["done"]:
+                if time.time() - state["grew"] > STALL_SECONDS and proc.poll() is None:
+                    state["stalled"] = True
+                    proc.kill()
+                    return
+                time.sleep(5)
+        threading.Thread(target=watchdog, daemon=True, name=f"dl-watchdog-{job}").start()
         for line in proc.stdout:
             k, _, v = line.strip().partition("=")
             if k == "out_time_us" and v.isdigit():
+                if int(v) > out_us:
+                    state["grew"] = time.time()
                 out_us = int(v)
             elif k == "total_size" and v.isdigit():
+                if int(v) > size:
+                    state["grew"] = time.time()
                 size = int(v)
             elif k == "progress" and time.time() - last >= 1:
                 last = time.time()
@@ -382,8 +422,11 @@ class DownloadManager:
                 if job in self._cancel:
                     proc.terminate()
         proc.wait()
+        state["done"] = True
         t_err.join(timeout=2)
         self._check_cancel(job)
+        if state["stalled"]:
+            raise RuntimeError(f"Stream hängt: seit {STALL_SECONDS // 60} Min. keine neuen Daten")
         if proc.returncode != 0:
             msg = " ".join(l.strip() for l in err_lines[-3:]) or f"ffmpeg Exit-Code {proc.returncode}"
             raise RuntimeError(re.sub(r"\s+", " ", msg)[:400])

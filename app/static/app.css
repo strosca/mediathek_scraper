@@ -576,6 +576,14 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .act .progress { margin: 2px 0; }
 .act-list { color: var(--text-3) !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .t-err { color: var(--err); }
+.probe-review { margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: var(--bg-2); border: 1px solid rgba(255, 178, 36, .3); }
+.probe-review summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+.probe-review p { margin: 8px 0; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
+.review-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.review-list li > div { display: grid; gap: 2px; min-width: 0; }
+.review-list small { color: var(--text-2); font-size: 12.5px; }
+.review-list a { color: var(--accent); }
 .api-table-wrap { overflow-x: auto; margin-bottom: 6px; }
 .api-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .api-table th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); font-weight: 700; padding: 6px 10px; }

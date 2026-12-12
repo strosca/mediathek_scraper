@@ -184,3 +184,27 @@ def test_imdb_dataset_rates_without_omdb(tmp_path, monkeypatch, fake_apis):
     db.execute("UPDATE media SET imdb_rating=NULL, imdb_votes=NULL, match_status='pending', tmdb_id=NULL")
     matcher.run_batch()
     assert db.query_one("SELECT imdb_rating FROM media WHERE id=?", (mid,))["imdb_rating"] == 7.2
+
+
+def test_probe_reasons_and_review(monkeypatch, fake_apis):
+    from fastapi.testclient import TestClient
+    from app import catalog
+    from app.main import app
+    monkeypatch.setattr(apis, "tmdb_get", lambda path, params=None, max_age=0: PROBE_TMDB.get(
+        f"{path}|{(params or {}).get('query')}" if (params or {}).get("query") else path,
+        {"results": []} if path.startswith("/search") else {"_not_found": True}))
+    add_probe("m:tatort eine bessere welt", "Tatort: Eine bessere Welt", 88)
+    add_probe("m:alltagshelden", "Alltagshelden", 88)
+    matcher.run_probes()
+    rows = {r["key"]: r for r in db.query("SELECT * FROM probes")}
+    assert rows["m:tatort eine bessere welt"]["reason"] == "Laufzeit 88 statt 119 Min."
+    assert rows["m:tatort eine bessere welt"]["cand_votes"] == 900
+    assert rows["m:alltagshelden"]["reason"] == "kaum bekannt (3 Stimmen)"
+    review = catalog.probe_review()
+    assert [r["title"] for r in review] == ["Tatort: Eine bessere Welt"]  # well-known candidate only
+    c = TestClient(app)
+    html = c.get("/jobs").text
+    assert "Als Film übernehmen" in html and "Laufzeit passt nicht" in html
+    c.post(f"/probes/{review[0]['id']}/accept")
+    assert db.query_one("SELECT status FROM probes WHERE key='m:tatort eine bessere welt'")["status"] == "film"
+    assert db.kv_get("import_local") == "1"

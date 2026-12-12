@@ -476,8 +476,17 @@ def set_password(request: Request, password: str = Form(""), password2: str = Fo
 
 def _jobs_ctx() -> dict:
     return {"jobs": list(jobs.JOBS.values()), "ov": catalog.overview(), "usage": apis.usage(),
+            "review": catalog.probe_review(),
             "imdb": imdb.info(), "tmdb_ok": apis.tmdb_configured(), "omdb_ok": apis.omdb_configured(),
             "omdb_limit": int(settings.get("omdb_daily_limit"))}
+
+
+@router.post("/probes/{probe_id}/accept", response_class=HTMLResponse)
+def probe_accept(request: Request, probe_id: int):
+    """Manual override from the review list: import this title as a film."""
+    db.execute("UPDATE probes SET status='film', reason='von Hand übernommen' WHERE rowid=?", (probe_id,))
+    jobs.request_local_import()
+    return render(request, "partials/jobs.html", _jobs_ctx())
 
 
 @router.post("/jobs/{name}/run", response_class=HTMLResponse)

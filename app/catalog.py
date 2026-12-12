@@ -226,6 +226,14 @@ def activity() -> dict:
     return out
 
 
+def probe_review(limit: int = 40) -> list:
+    """Rejected titles whose best TMDB candidate is a well-known film: the ones worth a second look."""
+    return db.query(
+        "SELECT rowid AS id, title, channels, minutes, year, reason, cand_title, cand_year, cand_votes, cand_runtime, "
+        "tmdb_id FROM probes WHERE status='no' AND COALESCE(cand_votes, 0) >= 500 "
+        "ORDER BY cand_votes DESC LIMIT ?", (limit,))
+
+
 def overview() -> dict:
     """Everything the background jobs work on, for the status section in the settings."""
     m = db.query_one(
@@ -239,6 +247,12 @@ def overview() -> dict:
     d = db.query_one("SELECT SUM(status='running') running, SUM(status='queued') queued, "
                      "SUM(status='failed') failed FROM downloads")
     found = db.query("SELECT title, channels FROM probes WHERE status='film' ORDER BY checked_at DESC LIMIT 12")
+    # rejection reasons, grouped ("Laufzeit 88 statt 119 Min." -> "Laufzeit")
+    reasons = db.query(
+        "SELECT CASE WHEN reason LIKE 'Titel weicht%' THEN 'Titel weicht ab' WHEN reason LIKE 'kaum bekannt%' "
+        "THEN 'kaum bekannt (< 100 Stimmen)' WHEN reason LIKE 'Laufzeit %statt%' THEN 'Laufzeit passt nicht' "
+        "WHEN reason LIKE 'Jahr%' THEN 'Jahr passt nicht' ELSE COALESCE(reason, 'noch ohne Begründung') END r, "
+        "COUNT(*) n FROM probes WHERE status='no' GROUP BY r ORDER BY n DESC")
     return {"match": {k: m[k] or 0 for k in m.keys()},
-            "probes": {k: p[k] or 0 for k in p.keys()}, "probes_found": found,
+            "probes": {k: p[k] or 0 for k in p.keys()}, "probes_found": found, "probe_reasons": reasons,
             "downloads": {k: d[k] or 0 for k in d.keys()}}

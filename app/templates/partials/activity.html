@@ -19,6 +19,9 @@
     {%- if ov.probes_found %}
     <small class="act-list">Zuletzt gefunden: {% for f in ov.probes_found %}{{ f.title }}{{ ', ' if not loop.last }}{% endfor %}</small>
     {%- endif %}
+    {%- if ov.probe_reasons %}
+    <small class="act-list">Abgelehnt: {% for r in ov.probe_reasons %}{{ n(r.n) }}× {{ r.r }}{{ ' · ' if not loop.last }}{% endfor %}</small>
+    {%- endif %}
   </div>
   <div class="act">
     <div class="act-head"><strong>IMDb-Wertungen</strong><span>{{ n(mt.imdb_rated) }} / {{ n(mt.with_imdb) }}</span></div>
@@ -34,6 +37,25 @@
     <small>{{ n(mt.rt_known) }} mit RT-Wertung · {{ n(mt.omdb_queue) }} noch abzufragen, beliebteste zuerst</small>
   </div>
 </div>
+
+{%- if review %}
+<details class="probe-review" open>
+  <summary>Abgelehnt, aber bei TMDB ein bekannter Film ({{ review|length }}) – bitte kurz prüfen</summary>
+  <p class="small muted">Meist ist das richtig, z. B. eine Doku oder ein Konzert mit demselben Titel wie ein Kinofilm. Ist es doch der Film, übernimm ihn – er erscheint nach dem nächsten Einlesen (startet sofort).</p>
+  <ul class="review-list">
+    {%- for r in review %}
+    <li>
+      <div>
+        <strong>{{ r.title }}</strong> <small>{{ r.channels }} · {{ r.minutes }} Min.{% if r.year %} · {{ r.year }}{% endif %}</small>
+        <small>TMDB: <a href="https://www.themoviedb.org/movie/{{ r.tmdb_id }}" target="_blank" rel="noopener">{{ r.cand_title }}{% if r.cand_year %} ({{ r.cand_year }}){% endif %}</a> · {{ n(r.cand_votes) }} Stimmen{% if r.cand_runtime %} · {{ r.cand_runtime }} Min.{% endif %}</small>
+        <small class="t-err">{{ r.reason }}</small>
+      </div>
+      <button class="btn btn-ghost btn-sm" hx-post="/probes/{{ r.id }}/accept" hx-target="#jobs">Als Film übernehmen</button>
+    </li>
+    {%- endfor %}
+  </ul>
+</details>
+{%- endif %}
 
 <div class="api-table-wrap">
 <table class="api-table">

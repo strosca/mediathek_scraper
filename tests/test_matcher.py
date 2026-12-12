@@ -114,6 +114,9 @@ def test_autodl_rules(fake_apis):
     assert [m["title"] for m in autodl.candidates(cfg)] == ["Arctic"]
     cfg.update(kinds=["film", "serie"], min_imdb=7.0, min_rt=85, mode="any")
     assert {m["title"] for m in autodl.candidates(cfg)} == {"Arctic", "Tatort"}
+    # minimum release year applies on top of "any": Tatort (1970) drops out, Arctic (2018) stays
+    assert {m["title"] for m in autodl.candidates(dict(cfg, min_year=1971))} == {"Arctic"}
+    assert autodl.candidates(dict(cfg, min_year=2019)) == []
     cfg.update(mode="all")
     assert autodl.candidates(cfg) == []
     # disabled by default

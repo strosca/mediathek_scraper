@@ -17,6 +17,8 @@ log = logging.getLogger(__name__)
 VARIANT_PRIO = {"": 0, "ut": 1, "ov": 2}
 PRUNE_AFTER_DAYS = 60
 PROBE_MIN_MINUTES = 70  # untyped entries at least this long are checked on TMDB
+# Bump when classify/collect changes, so the next start re-imports even if list and filter are unchanged.
+CLASSIFIER_VERSION = 3
 
 
 def quality_rank(c: Candidate) -> int:
@@ -29,8 +31,13 @@ def quality_rank(c: Candidate) -> int:
 
 def _filter_hash() -> str:
     keys = ["min_film_minutes", "min_episode_minutes", "min_doku_minutes", "disabled_channels", "exclude_topics"]
-    raw = json.dumps({k: settings.get(k) for k in keys}, sort_keys=True)
+    raw = json.dumps({"_v": CLASSIFIER_VERSION, **{k: settings.get(k) for k in keys}}, sort_keys=True)
     return hashlib.sha1(raw.encode()).hexdigest()
+
+
+def filter_changed() -> bool:
+    """Filter settings or classifier code changed since the last import (-> re-import now)."""
+    return bool(db.kv_get("last_import")) and db.kv_get("filter_hash") != _filter_hash()
 
 
 def collect(path: Path, clf: Classifier) -> dict[str, dict]:

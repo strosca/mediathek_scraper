@@ -27,6 +27,7 @@
 {%- endmacro %}
 
 {% macro card(m) -%}
+<div class="card-wrap">
 <a class="card" href="/title/{{ m.id }}">
   <div class="card-poster">
     {{ poster(m) }}
@@ -55,4 +56,16 @@
     </div>
   </div>
 </a>
+{#- quick download: a sibling of the link (no button inside <a>), laid over the poster's corner -#}
+{%- if m.n_items and (m.n_downloaded or 0) < m.n_items and not m.n_active %}
+<div class="card-dl-box">
+  <button type="button" class="card-dl" title="Herunterladen" aria-label="{{ display_title(m) }} herunterladen"
+          hx-post="/title/{{ m.id }}/download" hx-target="#toasts" hx-swap="beforeend"
+          {% if m.kind == 'serie' and m.n_items > 1 %}hx-confirm="Alle {{ m.n_items }} Folgen von „{{ display_title(m) }}“ herunterladen?"{% endif %}
+          hx-on::after-request="if(event.detail.successful){this.classList.add('is-queued');this.disabled=true;this.innerHTML='<svg><use href=\'#i-check\'/></svg>'}">
+    <svg><use href="#i-download"/></svg>
+  </button>
+</div>
+{%- endif %}
+</div>
 {%- endmacro %}

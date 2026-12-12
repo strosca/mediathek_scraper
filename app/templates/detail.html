@@ -9,6 +9,7 @@
 <section class="dhero" {% if m.backdrop_path %}style="--img: url('{{ m.backdrop_path|poster('w1280') }}')"{% endif %}>
   <div class="dhero-bg {{ 'no-image' if not m.backdrop_path }}" style="--h: {{ m.id|hue }}" aria-hidden="true"></div>
   <div class="dhero-inner">
+    <a class="back-btn" href="/browse" data-back aria-label="Zurück"><svg><use href="#i-chevron"/></svg><span>Zurück</span></a>
     <div class="dposter">{{ poster(m, 'w500') }}</div>
     <div class="dinfo">
       <span class="eyebrow">

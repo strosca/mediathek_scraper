@@ -135,6 +135,10 @@
           <div class="field"><label for="f-adm">Max. Titel pro Tag</label><input id="f-adm" type="number" min="1" max="100" name="ad_max_per_run" value="{{ s.auto_download.max_per_run }}"></div>
         </div>
         <div class="field-row">
+          <div class="field"><label for="f-ady">Erscheinungsjahr ab <small class="muted">(0 = egal)</small></label><input id="f-ady" type="number" min="0" max="2100" step="1" placeholder="z. B. 1970" name="ad_min_year" value="{{ s.auto_download.min_year or 0 }}"></div>
+          <div class="field field-end"><small class="hint">Gilt immer, auch bei „Eine Bedingung reicht“. Titel ohne bekanntes Jahr werden dann übersprungen. Bei Serien zählt das Startjahr.</small></div>
+        </div>
+        <div class="field-row">
           <div class="field"><label for="f-adt">Täglich prüfen um</label><input id="f-adt" type="time" name="ad_time" value="{{ s.auto_download.time or '06:00' }}"></div>
           <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
         </div>

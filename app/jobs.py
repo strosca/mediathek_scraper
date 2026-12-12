@@ -67,7 +67,7 @@ async def import_loop() -> None:
     while True:
         interval = max(1.0, float(settings.get("update_interval_hours"))) * 3600
         last = float(db.kv_get("last_import", "0"))
-        if forced or time.time() - last >= interval:
+        if forced or time.time() - last >= interval or importer.filter_changed():
             await job.run(importer.run_import, forced)
             JOBS["match"].trigger.set()
         forced = await _wait(job, 60)

@@ -83,6 +83,20 @@
     if (t) $(t.dataset.toggleTarget)?.classList.toggle("is-off", !t.checked);
   });
 
+  // back button: return to the previous page of this app (keeps search, filters and scroll position);
+  // opened directly (bookmark, new tab) -> the href fallback
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-back]");
+    if (!b) return;
+    let sameOrigin = false;
+    try {
+      const ref = new URL(document.referrer);
+      // referrer = this page itself after a form post (manual match) -> history.back() would stay here
+      sameOrigin = ref.origin === location.origin && ref.pathname !== location.pathname;
+    } catch (_) {}
+    if (sameOrigin && history.length > 1) { e.preventDefault(); history.back(); }
+  });
+
   // season tabs
   document.addEventListener("click", (e) => {
     const tab = e.target.closest("[data-season-tab]");

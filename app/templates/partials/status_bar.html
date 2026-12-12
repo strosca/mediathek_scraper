@@ -1,0 +1,36 @@
+{#- progress strip on the start page; polls itself, fast while something runs -#}
+{%- set dl = act.downloads -%}
+{%- set busy = dl or act.probes or act.match_pending -%}
+<div id="status-bar" class="status-bar {{ 'is-empty' if not busy }}" hx-get="/status" hx-trigger="every {{ '3s' if busy else '20s' }}" hx-swap="outerHTML">
+  {%- if dl %}
+  <a class="sb-item" href="/downloads">
+    <div class="sb-head">
+      <span class="sb-label"><svg><use href="#i-download"/></svg>Downloads</span>
+      <span class="sb-count"><b>{{ dl.done }}</b>/{{ dl.total }}{% if dl.failed %} <em>· {{ dl.failed }} Fehler</em>{% endif %}</span>
+    </div>
+    <div class="progress"><span style="width: {{ dl.pct }}%"></span></div>
+    {%- if dl.current %}
+    <div class="sb-sub">{% for t, p in dl.current %}<span>{{ t }} · {{ p }} %</span>{% endfor %}</div>
+    {%- else %}
+    <div class="sb-sub"><span>wartet auf freien Platz …</span></div>
+    {%- endif %}
+  </a>
+  {%- endif %}
+  {%- if act.probes %}
+  <div class="sb-item">
+    <div class="sb-head">
+      <span class="sb-label"><svg><use href="#i-search"/></svg>Filmsuche bei TMDB</span>
+      <span class="sb-count"><b>{{ '{:,}'.format(act.probes.checked).replace(',', '.') }}</b>/{{ '{:,}'.format(act.probes.total).replace(',', '.') }}</span>
+    </div>
+    <div class="progress"><span style="width: {{ act.probes.pct }}%"></span></div>
+    <div class="sb-sub"><span>{{ act.probes.found }} Filme gefunden · erscheinen nach dem Durchlauf</span></div>
+  </div>
+  {%- elif act.match_pending %}
+  <div class="sb-item sb-slim">
+    <div class="sb-head">
+      <span class="sb-label"><i class="spinner"></i>Abgleich TMDB/OMDb</span>
+      <span class="sb-count">{{ '{:,}'.format(act.match_pending).replace(',', '.') }} Titel offen</span>
+    </div>
+  </div>
+  {%- endif %}
+</div>

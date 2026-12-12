@@ -70,6 +70,12 @@ def _year(m):
     return m["tmdb_year"] or m["year"]
 
 
+def _size(n):
+    if not n:
+        return ""
+    return f"{n / 1e9:.2f} GB".replace(".", ",") if n >= 1e9 else f"{round(n / 1e6)} MB"
+
+
 def _hue(i):
     return (int(i) * 47) % 360
 
@@ -80,7 +86,7 @@ def _qs(params: dict, **override):
 
 
 templates.env.filters.update(poster=_poster, duration=_duration, date=_date, until=_until, urgent=_urgent,
-                             genres=_genres, hue=_hue)
+                             genres=_genres, hue=_hue, size=_size)
 templates.env.globals.update(display_title=_title, display_year=_year, kinds=catalog.KINDS, sorts=catalog.SORTS,
                              qs=_qs, now=time.time)
 
@@ -113,7 +119,13 @@ def home(request: Request):
     heroes = list(catalog.hero())
     random.shuffle(heroes)
     return render(request, "home.html", {"rows": catalog.home_rows(), "heroes": heroes[:5], "stats": stats,
-                                         "setup_needed": not apis.tmdb_configured() or not apis.omdb_configured()})
+                                         "setup_needed": not apis.tmdb_configured() or not apis.omdb_configured(),
+                                         "act": catalog.activity()})
+
+
+@router.get("/status", response_class=HTMLResponse)
+def status_bar(request: Request):
+    return render(request, "partials/status_bar.html", {"act": catalog.activity()})
 
 
 FILTER_KEYS = ("q", "kind", "channel", "genre", "year_from", "year_to", "min_score", "min_imdb", "min_rt",
@@ -202,9 +214,30 @@ def downloads_list(request: Request):
     return render(request, "partials/download_list.html", _downloads_ctx())
 
 
+def _download_info(r) -> dict:
+    """Row plus display facts: resolution, channel, variant, file size, running time."""
+    d = dict(r)
+    res, _, channel = (d.get("quality") or "").partition(" · ")
+    variant = ""
+    if d["status"] in ("queued", "failed") or not res:
+        src = downloader.select_source(d["item_id"])
+        if src:
+            res, channel, variant = res or src["quality"], channel or src["channel"], src["variant"]
+    d.update(res=res, channel=channel, variant={"ov": "Originalfassung", "ut": "mit UT"}.get(variant, ""))
+    size = d.get("bytes_total") or d.get("bytes_done")
+    if d["status"] == "done" and d.get("target_path"):
+        try:
+            size = Path(d["target_path"]).stat().st_size
+        except OSError:
+            pass
+    d["size"] = size if d["status"] != "queued" else None
+    return d
+
+
 def _downloads_ctx():
     rows = db.query(
         "SELECT d.*, i.title AS item_title, i.ep_title, i.season, i.episode, i.tmdb_season, i.tmdb_episode, "
+        "i.duration AS item_duration, "
         "m.id AS media_id, m.kind, COALESCE(m.tmdb_title, m.title) AS media_title, m.poster_path "
         "FROM downloads d JOIN items i ON i.id=d.item_id JOIN media m ON m.id=i.media_id "
         "ORDER BY CASE d.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END, "
@@ -212,7 +245,7 @@ def _downloads_ctx():
         "LIMIT 300")
     groups = {"running": [], "queued": [], "failed": [], "done": []}
     for r in rows:
-        groups["done" if r["status"] in ("done", "cancelled") else r["status"]].append(r)
+        groups["done" if r["status"] in ("done", "cancelled") else r["status"]].append(_download_info(r))
     return {"groups": groups, "ffmpeg": bool(downloader.ffmpeg_bin())}
 
 
@@ -339,7 +372,8 @@ async def settings_save(request: Request):
         ad["enabled"] = form.get("ad_enabled") == "on"
         ad["kinds"] = form.getlist("ad_kinds")
         ad["mode"] = "all" if form.get("ad_mode") == "all" else "any"
-    for k, cast in (("min_imdb", float), ("min_rt", float), ("min_votes", int), ("max_per_run", int)):
+    for k, cast in (("min_imdb", float), ("min_rt", float), ("min_votes", int), ("max_per_run", int),
+                    ("min_year", int)):
         if f"ad_{k}" in form:
             try:
                 ad[k] = cast(float(str(form.get(f"ad_{k}") or 0)))

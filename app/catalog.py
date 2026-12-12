@@ -198,3 +198,29 @@ def stats() -> dict:
     e = db.query_one("SELECT COUNT(*) total, SUM(expiry_checked_at IS NOT NULL) checked, "
                      "SUM(expires_at IS NOT NULL) known FROM items WHERE available=1")
     return {**dict(r), "items": e["total"], "expiry_checked": e["checked"], "expiry_known": e["known"]}
+
+
+def activity() -> dict:
+    """What is going on in the background, for the progress strip on the start page."""
+    out: dict = {"downloads": None, "match_pending": 0, "probes": None}
+    active = db.query_one("SELECT MIN(created_at) s FROM downloads WHERE status IN ('queued','running')")
+    if active and active["s"]:
+        # the current "batch": everything queued since the oldest download that is still open
+        rows = db.query(
+            "SELECT d.status, d.progress, COALESCE(m.tmdb_title, m.title) AS title FROM downloads d "
+            "JOIN items i ON i.id=d.item_id JOIN media m ON m.id=i.media_id "
+            "WHERE d.created_at >= ? AND d.status != 'cancelled' ORDER BY d.id", (active["s"],))
+        done = sum(r["status"] == "done" for r in rows)
+        failed = sum(r["status"] == "failed" for r in rows)
+        running = [r for r in rows if r["status"] == "running"]
+        total = len(rows) or 1
+        frac = (done + failed + sum(r["progress"] or 0 for r in running)) / total
+        out["downloads"] = {"done": done, "failed": failed, "total": len(rows), "pct": min(round(frac * 100), 100),
+                            "current": [(r["title"], round((r["progress"] or 0) * 100)) for r in running]}
+    out["match_pending"] = db.query_one(
+        "SELECT COUNT(*) c FROM media WHERE available=1 AND match_status='pending'")["c"]
+    p = db.query_one("SELECT COUNT(*) total, SUM(status != 'pending') checked, SUM(status='film') found FROM probes")
+    if p["total"] and p["checked"] < p["total"]:
+        out["probes"] = {"total": p["total"], "checked": p["checked"] or 0, "found": p["found"] or 0,
+                         "pct": round((p["checked"] or 0) * 100 / p["total"])}
+    return out

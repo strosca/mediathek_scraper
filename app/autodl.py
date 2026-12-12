@@ -23,7 +23,13 @@ def rule_sql(cfg: dict) -> tuple[str, list]:
     if not conds:
         return "", []
     joiner = " AND " if cfg.get("mode") == "all" else " OR "
-    return "(" + joiner.join(conds) + ")", params
+    sql = "(" + joiner.join(conds) + ")"
+    min_year = int(cfg.get("min_year") or 0)
+    if min_year > 0:
+        # hard limit, independent of "any"/"all": highly rated classics are not wanted by everyone
+        sql += " AND COALESCE(m.tmdb_year, m.year, 0) >= ?"
+        params.append(min_year)
+    return sql, params
 
 
 def candidates(cfg: dict | None = None, limit: int = 50) -> list:

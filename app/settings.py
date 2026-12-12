@@ -67,6 +67,7 @@ DEFAULTS: dict[str, Any] = {
         "mode": "any",           # any: one criterion enough, all: every set criterion
         "min_votes": 1000,
         "max_per_run": 5,        # titles per daily run (= per day)
+        "min_year": 0,           # release year from (0 = ignore); applies on top of the rating rule
         "time": "06:00",         # daily run time (server local time)
     },
     # auth (empty hash = no login)

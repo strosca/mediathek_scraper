@@ -162,3 +162,25 @@ def test_probes_confirm_known_films_only(monkeypatch, fake_apis):
     assert status == {"m:james bond 007 goldfinger": "film", "m:alltagshelden": "no",
                       "m:tatort eine bessere welt": "no"}
     assert db.kv_get("probes_new") == "1" and matcher.probes_pending() == 0
+
+
+def test_imdb_dataset_rates_without_omdb(tmp_path, monkeypatch, fake_apis):
+    import gzip
+    from app import imdb
+    data = "tconst\taverageRating\tnumVotes\ntt6820256\t7.2\t90000\ntt0000001\t5.7\t2100\n"
+    f = tmp_path / "title.ratings.tsv.gz"
+    with gzip.open(f, "wt", encoding="utf-8") as g:
+        g.write(data)
+    monkeypatch.setattr(imdb.config, "data_dir", tmp_path)
+    monkeypatch.setattr(imdb, "_download", lambda force: True)
+    mid = add_media("m:arctic", "film", "Arctic", 2018)
+    settings.update({"omdb_api_key": ""})  # no OMDb at all
+    matcher.run_batch()
+    assert db.query_one("SELECT imdb_rating FROM media WHERE id=?", (mid,))["imdb_rating"] is None
+    assert imdb.refresh()["Wertungen"] == 2
+    m = db.query_one("SELECT imdb_rating, imdb_votes, score FROM media WHERE id=?", (mid,))
+    assert (m["imdb_rating"], m["imdb_votes"], m["score"]) == (7.2, 90000, 72)
+    # a later match takes the rating straight from the table
+    db.execute("UPDATE media SET imdb_rating=NULL, imdb_votes=NULL, match_status='pending', tmdb_id=NULL")
+    matcher.run_batch()
+    assert db.query_one("SELECT imdb_rating FROM media WHERE id=?", (mid,))["imdb_rating"] == 7.2

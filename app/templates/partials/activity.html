@@ -1,0 +1,85 @@
+{#- background work and API usage; part of the polled #jobs block in the settings -#}
+{%- set today = usage.days[0] -%}
+{%- set mt = ov.match -%}
+{%- set pr = ov.probes -%}
+{%- macro bar(done, total) -%}
+  <div class="progress"><span style="width: {{ ((done / total * 100) if total else 0)|round(1) }}%"></span></div>
+{%- endmacro -%}
+{%- macro n(x) -%}{{ '{:,}'.format(x or 0).replace(',', '.') }}{%- endmacro -%}
+<div class="act-grid">
+  <div class="act">
+    <div class="act-head"><strong>Abgleich mit TMDB</strong><span>{{ n(mt.total - mt.pending) }} / {{ n(mt.total) }}</span></div>
+    {{ bar(mt.total - mt.pending, mt.total) }}
+    <small>{{ n(mt.matched) }} zugeordnet · {{ n(mt.unmatched) }} ohne sicheren Treffer{% if mt.errors %} · <span class="t-err">{{ mt.errors }} Fehler</span>{% endif %}{% if mt.pending %} · {{ n(mt.pending) }} offen{% endif %}</small>
+  </div>
+  <div class="act">
+    <div class="act-head"><strong>Filmsuche (Titel ohne Typ-Hinweis)</strong><span>{{ n(pr.total - pr.pending) }} / {{ n(pr.total) }}</span></div>
+    {{ bar(pr.total - pr.pending, pr.total) }}
+    <small>{{ n(pr.found) }} Filme gefunden · {{ n(pr.rejected) }} abgelehnt{% if pr.pending %} · {{ n(pr.pending) }} offen – gefundene Filme erscheinen nach dem Durchlauf{% endif %}</small>
+    {%- if ov.probes_found %}
+    <small class="act-list">Zuletzt gefunden: {% for f in ov.probes_found %}{{ f.title }}{{ ', ' if not loop.last }}{% endfor %}</small>
+    {%- endif %}
+  </div>
+  <div class="act">
+    <div class="act-head"><strong>IMDb-Wertungen</strong><span>{{ n(mt.imdb_rated) }} / {{ n(mt.with_imdb) }}</span></div>
+    {{ bar(mt.imdb_rated, mt.with_imdb) }}
+    <small>
+      {%- if imdb.loaded_at %}Datensatz vom {{ imdb.loaded_at|date('%d.%m. %H:%M') }} · {{ n(imdb.rows) }} Wertungen{% else %}Datensatz noch nicht geladen{% endif %}
+      {%- if imdb.checked_at %} · zuletzt geprüft {{ imdb.checked_at|date('%d.%m. %H:%M') }}{% endif %} · ohne API-Limit
+    </small>
+  </div>
+  <div class="act">
+    <div class="act-head"><strong>Rotten Tomatoes (OMDb)</strong><span>{{ n(mt.with_imdb - mt.omdb_queue) }} / {{ n(mt.with_imdb) }}</span></div>
+    {{ bar(mt.with_imdb - mt.omdb_queue, mt.with_imdb) }}
+    <small>{{ n(mt.rt_known) }} mit RT-Wertung · {{ n(mt.omdb_queue) }} noch abzufragen, beliebteste zuerst</small>
+  </div>
+</div>
+
+<div class="api-table-wrap">
+<table class="api-table">
+  <thead><tr><th>API</th><th>Heute</th><th>Status</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><b>TMDB</b><small>kein Tageslimit, ~40 Anfragen/s</small></td>
+      <td><b>{{ n(today.tmdb) }}</b> Anfragen<small>{{ n(today.tmdb_cache) }} aus dem Cache</small></td>
+      <td>
+        {%- if not tmdb_ok %}<span class="pill-warn">kein Key</span>
+        {%- elif today.tmdb_429 %}<span class="pill-warn">{{ today.tmdb_429 }}× gebremst (429)</span>
+        {%- else %}<span class="pill-ok">ok</span>{% endif %}
+        {%- if today.tmdb_err %}<small class="err">{{ today.tmdb_err }} Verbindungsfehler</small>{% endif %}
+        {%- if usage.tmdb_error %}<small>Letzter Fehler {{ usage.tmdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.tmdb_error.msg }}</small>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td><b>OMDb</b><small>nur noch für Rotten Tomatoes</small></td>
+      <td>
+        {%- if today.omdb >= 1000000 %}<b>Limit</b> erreicht{% else %}<b>{{ n(today.omdb) }}</b> / {{ n(omdb_limit) }}{% endif %}
+        <small>{{ n(today.omdb_cache) }} aus dem Cache</small>
+      </td>
+      <td>
+        {%- if not omdb_ok %}<span class="pill-warn">kein Key</span>
+        {%- elif today.omdb >= omdb_limit %}<span class="pill-err">Tageslimit – weiter morgen</span>
+        {%- elif today.omdb >= omdb_limit * 0.8 %}<span class="pill-warn">fast aufgebraucht</span>
+        {%- else %}<span class="pill-ok">ok</span>{% endif %}
+        {%- if usage.omdb_error %}<small>Letzte Meldung {{ usage.omdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.omdb_error.msg }}</small>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td><b>IMDb-Datensatz</b><small>1 Download pro Tag, nur bei Änderung</small></td>
+      <td>{% if imdb.checked_at %}geprüft {{ imdb.checked_at|date('%H:%M') }}{% else %}–{% endif %}</td>
+      <td>{% if usage.imdb_error %}<span class="pill-err">Fehler</span><small>{{ usage.imdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.imdb_error.msg }}</small>{% elif imdb.loaded_at %}<span class="pill-ok">ok</span>{% else %}<span class="pill-warn">noch nicht geladen</span>{% endif %}</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<details class="api-history">
+  <summary>Letzte 7 Tage</summary>
+  <table class="api-table compact">
+    <thead><tr><th>Tag</th><th>TMDB</th><th>TMDB Cache</th><th>OMDb</th></tr></thead>
+    <tbody>
+      {%- for d in usage.days %}
+      <tr><td>{{ d.date[8:10] }}.{{ d.date[5:7] }}.</td><td>{{ n(d.tmdb) }}</td><td>{{ n(d.tmdb_cache) }}</td><td>{{ 'Limit' if d.omdb >= 1000000 else n(d.omdb) }}</td></tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+</details>

@@ -21,7 +21,7 @@ db.init_db()
 @pytest.fixture
 def clean_db():
     conn = db.get_conn()
-    for t in ("downloads", "sources", "items", "media", "api_cache", "kv", "probes"):
+    for t in ("downloads", "sources", "items", "media", "api_cache", "kv", "probes", "imdb_ratings"):
         conn.execute(f"DELETE FROM {t}")
     conn.execute("DELETE FROM settings WHERE key != 'session_secret'")
     conn.commit()

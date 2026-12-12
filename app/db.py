@@ -149,6 +149,13 @@ CREATE TABLE IF NOT EXISTS probes (
 );
 CREATE INDEX IF NOT EXISTS ix_probes_status ON probes(status, checked_at);
 
+-- IMDb ratings from IMDb's daily dataset (app.imdb), ~1.6 million rows.
+CREATE TABLE IF NOT EXISTS imdb_ratings (
+    tconst TEXT PRIMARY KEY,
+    rating REAL NOT NULL,
+    votes  INTEGER NOT NULL
+) WITHOUT ROWID;
+
 -- Counters (e.g. OMDb requests per day) and job state.
 CREATE TABLE IF NOT EXISTS kv (
     key   TEXT PRIMARY KEY,

@@ -1,4 +1,5 @@
-"""Match MediathekView titles against TMDB, fetch IMDb/RT ratings via OMDb, compute scores."""
+"""Match MediathekView titles against TMDB, take IMDb ratings from the IMDb dataset (app.imdb),
+fetch Rotten Tomatoes via OMDb, compute scores."""
 from __future__ import annotations
 
 import logging
@@ -6,7 +7,7 @@ import re
 import time
 from difflib import SequenceMatcher
 
-from . import apis, db, settings
+from . import apis, db, imdb, settings
 from .apis import ApiError, QuotaExceeded
 from .classify import norm
 
@@ -120,6 +121,8 @@ def apply_tmdb(media_id: int, tmdb_type: str, tmdb_id: int, status: str, score: 
          d.get("backdrop_path"), d.get("vote_average"), search, media_id))
     if tmdb_type == "tv":
         map_episodes(media_id, tmdb_id, d)
+    if imdb.apply_one(media_id, imdb_id):
+        update_scores(media_id)
 
 
 def map_episodes(media_id: int, tv_id: int, details: dict | None = None) -> int:
@@ -198,9 +201,12 @@ def match_media(m) -> str:
 def fetch_ratings(media_id: int, imdb_id: str, max_age: int | None = None) -> None:
     data = apis.omdb_by_imdb(imdb_id, max_age=max_age)
     r = apis.parse_omdb(data) if data.get("Response") != "False" else {}
-    db.execute("UPDATE media SET imdb_rating=?, imdb_votes=?, rt_score=?, metascore=?, ratings_at=? WHERE id=?",
+    # the IMDb dataset is newer and complete; OMDb's IMDb values only fill gaps
+    db.execute("UPDATE media SET imdb_rating=COALESCE(imdb_rating, ?), imdb_votes=COALESCE(imdb_votes, ?), "
+               "rt_score=?, metascore=?, ratings_at=? WHERE id=?",
                (r.get("imdb_rating"), r.get("imdb_votes"), r.get("rt_score"), r.get("metascore"), int(time.time()),
                 media_id))
+    imdb.apply_one(media_id, imdb_id)
     update_scores(media_id)
 
 
@@ -286,19 +292,22 @@ def probes_pending() -> int:
 
 # ------------------------------------------------------------------------------- job
 def run_batch(limit: int = 40, deadline: float = 120) -> dict:
-    """Match pending titles and fetch missing ratings. Returns counts; safe to call repeatedly."""
+    """Match pending titles and fetch missing ratings. Returns counts; safe to call repeatedly.
+    Time budget per round: ~60 % regular matching, the rest for the TMDB film search (probes), so a
+    long matching backlog cannot starve the film search (it did: 6 000 probes stayed pending)."""
     stats = {"matched": 0, "unmatched": 0, "errors": 0, "ratings": 0}
     t0 = time.time()
+    match_deadline = deadline * 0.6
     if apis.tmdb_configured():
         retry_before = int(time.time()) - RETRY_UNMATCHED_DAYS * 86400
         rows = db.query(
             "SELECT * FROM media WHERE available=1 AND (match_status='pending' "
-            " OR (match_status='error' AND matched_at < :now - 3600*match_attempts) "
+            " OR (match_status='error' AND matched_at < :now - 3600*match_attempts AND match_attempts < 8) "
             " OR (match_status='unmatched' AND matched_at < :retry AND match_attempts < 4)) "
             "ORDER BY CASE kind WHEN 'film' THEN 0 WHEN 'serie' THEN 1 ELSE 2 END, first_seen DESC LIMIT :lim",
             {"now": int(time.time()), "retry": retry_before, "lim": limit})
         for m in rows:
-            if time.time() - t0 > deadline:
+            if time.time() - t0 > match_deadline:
                 break
             try:
                 stats[match_media(m)] += 1
@@ -315,22 +324,22 @@ def run_batch(limit: int = 40, deadline: float = 120) -> dict:
                 db.execute("UPDATE media SET match_status='error', matched_at=?, match_attempts=match_attempts+1 "
                            "WHERE id=?", (int(time.time()), m["id"]))
                 stats["errors"] += 1
-        # safety net for films without type hint, after the regular titles
-        if len(rows) < limit and time.time() - t0 < deadline:
-            try:
-                stats.update(run_probes(deadline=deadline - (time.time() - t0)))
-            except ApiError as e:
-                log.warning("TMDB-Prüfung von Titeln ohne Typ-Hinweis: %s", e)
+        # safety net for films without type hint: always gets its share of the round
+        try:
+            stats.update(run_probes(limit=30, deadline=max(deadline * 0.9 - (time.time() - t0), deadline * 0.3)))
+        except ApiError as e:
+            log.warning("TMDB-Filmsuche (Titel ohne Typ-Hinweis): %s", e)
 
     if apis.omdb_configured():
         refresh = int(time.time()) - int(settings.get("ratings_refresh_days")) * 86400
         rows = db.query(
             "SELECT id, imdb_id FROM media WHERE imdb_id IS NOT NULL AND available=1 "
             "AND (ratings_at IS NULL OR ratings_at < ?) "
-            "ORDER BY ratings_at IS NOT NULL, CASE kind WHEN 'film' THEN 0 WHEN 'serie' THEN 1 ELSE 2 END, "
+            "ORDER BY ratings_at IS NOT NULL, COALESCE(imdb_votes, 0) DESC, "
+            "CASE kind WHEN 'film' THEN 0 WHEN 'serie' THEN 1 ELSE 2 END, "
             "first_seen DESC LIMIT ?", (refresh, limit))
         for r in rows:
-            if time.time() - t0 > deadline:
+            if time.time() - t0 > deadline + 15:  # OMDb is quick; keep a slot after the probes
                 break
             try:
                 fetch_ratings(r["id"], r["imdb_id"])

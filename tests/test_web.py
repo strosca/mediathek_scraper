@@ -102,15 +102,30 @@ def test_lan_only():
 def test_status_bar_and_download_facts(clean_db):
     mid, iid = seed()
     c = TestClient(app)
-    assert "Abgleich TMDB/OMDb" in c.get("/status").text  # seeded title is still pending
+    assert "1</b> offen" in c.get("/status").text  # seeded title is still pending for TMDB
     db.execute("UPDATE media SET match_status='matched'")
     assert "is-empty" in c.get("/status").text
     c.post(f"/title/{mid}/download", headers={"HX-Request": "true"})
     db.execute("INSERT INTO probes(key, title, minutes, status, last_seen) VALUES('m:x', 'X', 100, 'pending', ?), "
                "('m:y', 'Y', 100, 'film', ?)", (NOW, NOW))
     r = c.get("/status").text
-    assert "<b>0</b>/1" in r and "Filmsuche bei TMDB" in r and "<b>1</b>/2" in r
-    assert 'id="status-bar"' in c.get("/").text
+    assert "<b>0</b>/1" in r and "<b>50</b>%" in r
+    # in the top bar of every page
+    for url in ("/", "/browse", "/downloads", "/settings"):
+        assert 'id="topstatus"' in c.get(url).text, url
     # queued download shows the source it will use
     page = c.get("/downloads").text
     assert "dl-facts" in page and ">HD<" in page and "3Sat" in page and "1 Std. 37 Min." in page
+
+
+def test_settings_overview_shows_progress_and_api_usage(clean_db):
+    from app import apis
+    seed()
+    db.execute("INSERT INTO probes(key, title, minutes, status, last_seen) VALUES('m:gf', 'Goldfinger', 106, 'film', ?)",
+               (NOW,))
+    apis.count("tmdb", 7)
+    apis.count("tmdb_cache", 3)
+    c = TestClient(app)
+    for html in (c.get("/settings").text, c.get("/jobs").text):
+        assert "Filmsuche" in html and "Goldfinger" in html and "IMDb-Datensatz" in html
+        assert "<b>7</b> Anfragen" in html and "3 aus dem Cache" in html

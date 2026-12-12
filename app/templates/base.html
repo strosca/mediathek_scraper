@@ -9,9 +9,9 @@
   <title>{% block title %}Mediathek{% endblock %} · Mediathek → Plex</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=4">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js?v=3" defer></script>
+  <script src="/static/app.js?v=4" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}" hx-headers='{"X-Requested-With": "htmx"}'>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -49,6 +49,7 @@
     <a href="/browse?kind=doku" class="{{ 'active' if request.query_params.get('kind') == 'doku' }}">Dokus</a>
     <a href="/browse" class="{{ 'active' if path == '/browse' and not request.query_params.get('kind') }}">Entdecken</a>
   </nav>
+  {% include "partials/status_bar.html" %}
   <form class="topsearch" action="/browse" method="get" role="search">
     <svg class="ico"><use href="#i-search"/></svg>
     <input type="search" name="q" placeholder="Titel, Serie, Thema …" value="{{ request.query_params.get('q', '') }}" aria-label="Suche" autocomplete="off">

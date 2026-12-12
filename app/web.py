@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import apis, autodl, catalog, db, downloader, jobs, matcher, plex, settings
+from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings
 from .auth import hash_password, verify_password
 from .config import BASE_DIR
 from .naming import target_for
@@ -97,6 +97,8 @@ def render(request: Request, name: str, ctx: dict | None = None, status: int = 2
     ctx["auth_enabled"] = bool(settings.get("auth_password_hash"))
     ctx["active_downloads"] = db.query_one(
         "SELECT COUNT(*) c FROM downloads WHERE status IN ('queued','running')")["c"]
+    if name.endswith(".html") and not name.startswith("partials/") or name == "partials/status_bar.html":
+        ctx.setdefault("act", catalog.activity())
     return templates.TemplateResponse(request, name, ctx, status_code=status, headers=headers)
 
 
@@ -119,8 +121,7 @@ def home(request: Request):
     heroes = list(catalog.hero())
     random.shuffle(heroes)
     return render(request, "home.html", {"rows": catalog.home_rows(), "heroes": heroes[:5], "stats": stats,
-                                         "setup_needed": not apis.tmdb_configured() or not apis.omdb_configured(),
-                                         "act": catalog.activity()})
+                                         "setup_needed": not apis.tmdb_configured() or not apis.omdb_configured()})
 
 
 @router.get("/status", response_class=HTMLResponse)
@@ -331,9 +332,8 @@ def settings_page(request: Request):
     checks = {k: settings.check_dir(s[k]) for k in ("movies_dir", "series_dir", "temp_dir")}
     all_channels = sorted(set(catalog.channels()) | set(s["disabled_channels"]) | {
         r["channel"] for r in db.query("SELECT DISTINCT channel FROM sources")})
-    job_list = list(jobs.JOBS.values())
     return render(request, "settings.html", {
-        "s": s, "checks": checks, "all_channels": all_channels, "jobs": job_list, "stats": catalog.stats(),
+        **_jobs_ctx(), "s": s, "checks": checks, "all_channels": all_channels, "stats": catalog.stats(),
         "omdb_used": apis.omdb_used_today(), "last_import": db.kv_get("last_import"),
         "last_import_stats": db.kv_get("last_import_stats"), "ffmpeg": downloader.ffmpeg_bin(),
         "autodl_preview": len(autodl.candidates(s["auto_download"], limit=500)),
@@ -474,15 +474,21 @@ def set_password(request: Request, password: str = Form(""), password2: str = Fo
     return RedirectResponse("/settings#zugang", status_code=303)
 
 
+def _jobs_ctx() -> dict:
+    return {"jobs": list(jobs.JOBS.values()), "ov": catalog.overview(), "usage": apis.usage(),
+            "imdb": imdb.info(), "tmdb_ok": apis.tmdb_configured(), "omdb_ok": apis.omdb_configured(),
+            "omdb_limit": int(settings.get("omdb_daily_limit"))}
+
+
 @router.post("/jobs/{name}/run", response_class=HTMLResponse)
 def run_job(request: Request, name: str):
     jobs.trigger(name)
-    return render(request, "partials/jobs.html", {"jobs": list(jobs.JOBS.values()), "triggered": name})
+    return render(request, "partials/jobs.html", {**_jobs_ctx(), "triggered": name})
 
 
 @router.get("/jobs", response_class=HTMLResponse)
 def jobs_status(request: Request):
-    return render(request, "partials/jobs.html", {"jobs": list(jobs.JOBS.values())})
+    return render(request, "partials/jobs.html", _jobs_ctx())
 
 
 # ------------------------------------------------------------------------------- login

@@ -5,7 +5,8 @@ Selbst gehostete Web-App, um Filme, Dokumentationen und Serien aus den öffentli
 im Plex-Format in die eigene Plex-Bibliothek herunterzuladen.
 
 - Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs Handy (Bottom-Navigation, Filter als Bottom-Sheet, als Web-App installierbar)
-- Abgleich mit TMDB (Poster, Beschreibung, Genre, Jahr, IMDb-ID) und OMDb (IMDb-Wertung, Rotten Tomatoes)
+- Abgleich mit TMDB (Poster, Beschreibung, Genre, Jahr, IMDb-ID), IMDb-Wertungen aus dem offiziellen IMDb-Datensatz,
+  Rotten Tomatoes über OMDb
 - Downloads in höchster Qualität: MP4 direkt, HLS mit ffmpeg ohne Neukodierung, Untertitel als `.de.srt`
 - Plex-Benennung, Laden über einen Temp-Ordner, danach Bibliotheks-Scan in Plex
 - Optional: automatischer Download ab einer Mindestwertung (standardmäßig aus)
@@ -17,7 +18,8 @@ FastAPI (uvicorn, ein Prozess)
 ├── Web: Jinja-Templates + HTMX, eigenes CSS, kein Build-Schritt
 ├── Hintergrund-Jobs (asyncio, Threads für blockierende Arbeit)
 │   ├── import   – Filmliste laden (ETag), filtern, zusammenführen      (Intervall einstellbar, Standard 24 h)
-│   ├── match    – TMDB-Abgleich neuer Titel, OMDb-Wertungen                  (laufend, gedrosselt)
+│   ├── match    – TMDB-Abgleich, Filmsuche ohne Typ-Hinweis, RT über OMDb    (laufend, gedrosselt)
+│   ├── imdb     – IMDb-Datensatz title.ratings.tsv.gz laden und übernehmen   (täglich, nur bei Änderung)
 │   ├── autodl   – Auto-Download nach Wertungsregeln                          (einmal täglich, Standard 06:00)
 │   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt)
 │   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich)
@@ -142,7 +144,11 @@ Die Reihe "Top bewertet" berücksichtigt nur Titel mit einer Mindestanzahl an IM
 ### API-Limits
 
 Alle TMDB/OMDb-Antworten werden in SQLite gecacht (TMDB 7 Tage, OMDb = Auffrischintervall der Wertungen, Standard 30 Tage).
-OMDb-Anfragen werden pro Tag gezählt und bei 950 gestoppt (einstellbar). Abgeglichen werden nur neue Titel,
+IMDb-Wertung und Stimmen kommen aus IMDbs täglichem Datensatz (`title.ratings.tsv.gz`, ~1,7 Mio. Wertungen,
+frei für private, nicht-kommerzielle Nutzung): ein Download am Tag, kein Limit, ~50 MB in der Datenbank.
+OMDb wird nur noch für Rotten Tomatoes gebraucht, beliebteste Titel zuerst. OMDb-Anfragen werden pro Tag
+gezählt und bei 950 gestoppt (einstellbar). Anfragen pro Tag, Cache-Treffer, Drosselungen und Fehler stehen in den
+Einstellungen unter Status. Abgeglichen werden nur neue Titel,
 zuerst Filme, dann Serien, dann Dokus. Titel ohne sicheren Treffer werden nach 30 Tagen erneut versucht (max. 4×).
 
 ### Plex-Format

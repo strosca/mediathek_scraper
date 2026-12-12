@@ -224,3 +224,21 @@ def activity() -> dict:
         out["probes"] = {"total": p["total"], "checked": p["checked"] or 0, "found": p["found"] or 0,
                          "pct": round((p["checked"] or 0) * 100 / p["total"])}
     return out
+
+
+def overview() -> dict:
+    """Everything the background jobs work on, for the status section in the settings."""
+    m = db.query_one(
+        "SELECT COUNT(*) total, SUM(match_status IN ('matched','manual') AND tmdb_id IS NOT NULL) matched, "
+        "SUM(match_status='pending') pending, SUM(match_status='unmatched') unmatched, "
+        "SUM(match_status='error') errors, SUM(imdb_id IS NOT NULL) with_imdb, "
+        "SUM(imdb_rating IS NOT NULL) imdb_rated, SUM(rt_score IS NOT NULL) rt_known, "
+        "SUM(imdb_id IS NOT NULL AND ratings_at IS NULL) omdb_queue FROM media WHERE available=1")
+    p = db.query_one("SELECT COUNT(*) total, SUM(status='pending') pending, SUM(status='film') found, "
+                     "SUM(status='no') rejected FROM probes")
+    d = db.query_one("SELECT SUM(status='running') running, SUM(status='queued') queued, "
+                     "SUM(status='failed') failed FROM downloads")
+    found = db.query("SELECT title, channels FROM probes WHERE status='film' ORDER BY checked_at DESC LIMIT 12")
+    return {"match": {k: m[k] or 0 for k in m.keys()},
+            "probes": {k: p[k] or 0 for k in p.keys()}, "probes_found": found,
+            "downloads": {k: d[k] or 0 for k in d.keys()}}

@@ -73,6 +73,8 @@ def _year(m):
 def _size(n):
     if not n:
         return ""
+    if n >= 1e12:
+        return f"{n / 1e12:.2f} TB".replace(".", ",")
     return f"{n / 1e9:.2f} GB".replace(".", ",") if n >= 1e9 else f"{round(n / 1e6)} MB"
 
 
@@ -87,8 +89,9 @@ def _qs(params: dict, **override):
 
 templates.env.filters.update(poster=_poster, duration=_duration, date=_date, until=_until, urgent=_urgent,
                              genres=_genres, hue=_hue, size=_size)
+templates.env.filters.update(summary=jobs.summary)
 templates.env.globals.update(display_title=_title, display_year=_year, kinds=catalog.KINDS, sorts=catalog.SORTS,
-                             qs=_qs, now=time.time)
+                             qs=_qs, now=time.time, is_series=catalog.is_series)
 
 
 def render(request: Request, name: str, ctx: dict | None = None, status: int = 200, headers=None):
@@ -152,7 +155,7 @@ def browse(request: Request, page: int = 1):
     if is_htmx(request) and request.headers.get("HX-Target") != "results":
         return render(request, "partials/grid_page.html", ctx)
     if is_htmx(request):
-        return render(request, "partials/results.html", ctx)
+        return render(request, "partials/results.html", {**ctx, "oob": True})
     return render(request, "browse.html", ctx)
 
 
@@ -161,7 +164,8 @@ def detail(request: Request, media_id: int):
     m = catalog.media(media_id)
     if not m:
         return render(request, "404.html", status=404)
-    items = catalog.items_for(media_id)
+    group = catalog.group_ids(m)
+    items = catalog.items_for(group)
     seasons: dict = {}
     for it in items:
         s = it["tmdb_season"] if it["tmdb_season"] is not None else it["season"]
@@ -178,7 +182,7 @@ def detail(request: Request, media_id: int):
                        (main_item["id"],)) if main_item else []
     return render(request, "detail.html", {
         "m": m, "items": items, "seasons": seasons, "main_item": main_item, "src": src, "target": target,
-        "sources": sources, "tmdb_ready": apis.tmdb_configured(),
+        "sources": sources, "tmdb_ready": apis.tmdb_configured(), "group_size": len(group),
     })
 
 
@@ -238,8 +242,8 @@ def _download_info(r) -> dict:
 def _downloads_ctx():
     rows = db.query(
         "SELECT d.*, i.title AS item_title, i.ep_title, i.season, i.episode, i.tmdb_season, i.tmdb_episode, "
-        "i.duration AS item_duration, "
-        "m.id AS media_id, m.kind, COALESCE(m.tmdb_title, m.title) AS media_title, m.poster_path "
+        "i.duration AS item_duration, i.autodl_skip, "
+        "m.id AS media_id, m.kind, m.tmdb_type, COALESCE(m.tmdb_title, m.title) AS media_title, m.poster_path "
         "FROM downloads d JOIN items i ON i.id=d.item_id JOIN media m ON m.id=i.media_id "
         "ORDER BY CASE d.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END, "
         "CASE WHEN d.status IN ('done','cancelled','failed') THEN -COALESCE(d.finished_at,0) ELSE d.id END "
@@ -247,7 +251,8 @@ def _downloads_ctx():
     groups = {"running": [], "queued": [], "failed": [], "done": []}
     for r in rows:
         groups["done" if r["status"] in ("done", "cancelled") else r["status"]].append(_download_info(r))
-    return {"groups": groups, "ffmpeg": bool(downloader.ffmpeg_bin())}
+    groups["skipped"] = autodl.skipped()
+    return {"groups": groups, "ffmpeg": bool(downloader.ffmpeg_bin()), "lib": catalog.library_stats()}
 
 
 @router.post("/downloads/{download_id}/{action}")
@@ -341,7 +346,7 @@ def settings_page(request: Request):
             "SELECT COUNT(*) total, SUM(tracks_checked_at IS NULL) unchecked, "
             "SUM(tracks_checked_at IS NOT NULL AND COALESCE(audio_langs,'') LIKE '%en%') with_en "
             "FROM items WHERE downloaded_path IS NOT NULL"),
-        "autodl_last_run": db.kv_get("autodl_last_run"),
+        "autodl_last_run": db.kv_get("autodl_last_run"), "autodl_skipped": autodl.skipped(),
     })
 
 
@@ -425,6 +430,14 @@ async def autodl_preview(request: Request):
     """Live count while editing the auto-download rule (nothing is saved)."""
     cfg = _autodl_from_form(await request.form(), settings.get("auto_download"))
     return render(request, "partials/autodl_preview.html", {"pv": autodl.preview(cfg), "live": True})
+
+
+@router.post("/settings/autodl-reset", response_class=HTMLResponse)
+def autodl_reset(request: Request):
+    """Give items that failed repeatedly another chance in the auto download."""
+    n = autodl.reset_skipped()
+    return render(request, "partials/test_result.html",
+                  {"ok": True, "msg": f"{n} Titel wieder für den Auto-Download freigegeben."})
 
 
 @router.post("/settings/tracks-check", response_class=HTMLResponse)

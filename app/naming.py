@@ -46,12 +46,18 @@ def episode_path(series_dir: str, show: str, season: int | None, episode: int | 
 def target_for(media, item, movies_dir: str, series_dir: str) -> Path:
     """media/item: sqlite rows (or dicts) from the media/items tables."""
     title = media["tmdb_title"] or media["title"]
-    if media["kind"] == "serie":
+    # an episode imported as a single documentary/film but matched to a TMDB show belongs to that show in Plex
+    # (otherwise all episodes would get the same "Show (Year)" movie path and overwrite each other)
+    tv = "tmdb_type" in media.keys() and media["tmdb_type"] == "tv" and media["tmdb_title"]
+    if media["kind"] == "serie" or tv:
         season = item["tmdb_season"] if item["tmdb_season"] is not None else item["season"]
         episode = item["tmdb_episode"] if item["tmdb_episode"] is not None else item["episode"]
         if season is None or episode is None:
             season = episode = None
-        return episode_path(series_dir, title, season, episode, item["ep_title"], item["air_ts"])
+        ep_title = item["ep_title"]
+        if not ep_title and media["kind"] != "serie":  # "Vietnam - Déjà vu" -> "Déjà vu"
+            ep_title = re.sub(rf"^{re.escape(title)}\s*[-–:]\s*", "", item["title"] or "", flags=re.I) or None
+        return episode_path(series_dir, title, season, episode, ep_title, item["air_ts"])
     year = media["tmdb_year"] or media["year"]
     return movie_path(movies_dir, title, year)
 

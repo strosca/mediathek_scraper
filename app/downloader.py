@@ -121,9 +121,13 @@ def enqueue(item_id: int, origin: str = "manual") -> int | None:
 
 
 def enqueue_media(media_id: int, origin: str = "manual") -> int:
+    """Queue every available item of a title – for a TMDB show group (see catalog.GROUP_IDS) of all its entries."""
+    from .catalog import group_ids
+    m = db.query_one("SELECT id, tmdb_type, tmdb_id FROM media WHERE id=?", (media_id,))
+    ids = group_ids(m) if m else [media_id]
     n = 0
-    for it in db.query("SELECT id FROM items WHERE media_id=? AND available=1 ORDER BY season, episode, air_ts",
-                       (media_id,)):
+    for it in db.query(f"SELECT id FROM items WHERE media_id IN ({','.join('?' * len(ids))}) AND available=1 "
+                       "ORDER BY season, episode, air_ts", ids):
         if enqueue(it["id"], origin):
             n += 1
     return n
@@ -257,6 +261,9 @@ class DownloadManager:
         else:
             db.execute("UPDATE downloads SET status='failed', error=?, failed_urls=?, finished_at=? WHERE id=?",
                        (msg, "\n".join(failed), int(time.time()), job))
+            # failed again and again: the auto download must not pick this item up any more (e.g. after the
+            # failed entry was removed from the list); a manual download is still possible
+            db.execute("UPDATE items SET autodl_skip=1 WHERE id=(SELECT item_id FROM downloads WHERE id=?)", (job,))
 
     # --------------------------------------------------------------------------- one job
     def _check_cancel(self, job: int) -> None:
@@ -339,7 +346,8 @@ class DownloadManager:
         with db.tx() as conn:
             conn.execute("UPDATE downloads SET status='done', progress=1, finished_at=?, error=? WHERE id=?",
                          (now, note, job))
-            conn.execute("UPDATE items SET downloaded_path=?, downloaded_at=? WHERE id=?", (str(final), now, item_id))
+            conn.execute("UPDATE items SET downloaded_path=?, downloaded_at=?, autodl_skip=0 WHERE id=?",
+                         (str(final), now, item_id))
         from .importer import refresh_expiry_aggregate
         refresh_expiry_aggregate()
         log.info("Fertig: %s", final)

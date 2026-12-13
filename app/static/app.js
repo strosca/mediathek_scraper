@@ -2,12 +2,27 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  let lockedY = null;
 
-  // topbar becomes solid after scrolling past the hero
-  const topbar = $("#topbar");
-  const onScroll = () => topbar && topbar.classList.toggle("scrolled", window.scrollY > 40);
+  // header collapses while scrolling (phone): the title goes, page tools (filter button …) take its place.
+  // The bar is fixed and main keeps its padding, so the content never jumps.
+  const body = document.body;
+  const onScroll = () => {
+    if (lockedY !== null) return;  // a sheet pinned the body: scrollY is 0 then, keep the state
+    const y = window.scrollY;
+    if (y > 28) body.classList.add("is-compact");
+    else if (y < 8) body.classList.remove("is-compact");
+  };
   window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+
+  // "search" in the compact header: back to the top, focus the search field
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-scroll-top]");
+    if (!b) return;
+    const field = $(b.dataset.scrollTop);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    field?.focus({ preventScroll: true });
+  });
 
   // hero carousel: scroll-snap + dots + autoplay
   $$("[data-carousel]").forEach((root) => {
@@ -43,7 +58,6 @@
 
   // page scroll lock while a sheet is open. iOS Safari ignores overflow:hidden on <body>,
   // so the body is pinned with position:fixed and the scroll position restored afterwards.
-  let lockedY = null;
   const lockScroll = () => {
     if (lockedY !== null) return;
     lockedY = window.scrollY;
@@ -125,7 +139,51 @@
   $$(".toast").forEach(arm);
   new MutationObserver(() => $$(".toast").forEach(arm)).observe($("#toasts") || document.body, { childList: true });
 
-  document.addEventListener("htmx:afterSwap", (e) => initRanges(e.target));
+  // polled blocks (download list, status) are replaced every few seconds: keep expanded <details> open
+  let keepOpen = new Set();
+  document.addEventListener("htmx:beforeSwap", (e) => {
+    keepOpen = new Set($$("details[data-keep]", e.detail.target).filter((d) => d.open).map((d) => d.dataset.keep));
+  });
+  document.addEventListener("htmx:afterSwap", (e) => {
+    initRanges(e.target);
+    $$("details[data-keep]", e.detail.target).forEach((d) => { if (keepOpen.has(d.dataset.keep)) d.open = true; });
+  });
+
+  // settings: the save bar only shows up once something was changed
+  $$("[data-dirty-form]").forEach((form) => {
+    let resetting = false;
+    const mark = () => { if (!resetting) form.classList.add("is-dirty"); };
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.addEventListener("submit", () => form.classList.remove("is-dirty"));
+    // "Verwerfen": the browser restores the values after this event – then sync sliders, toggles and preview
+    form.addEventListener("reset", () => setTimeout(() => {
+      resetting = true;
+      $$("input[type=range], [data-toggle-target]", form).forEach((el) => {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      resetting = false;
+      form.classList.remove("is-dirty");
+    }));
+  });
+
+  // settings: highlight the section in view in the chip bar
+  $$("[data-spy]").forEach((nav) => {
+    const links = $$("a[href^='#']", nav);
+    const sections = links.map((a) => $(a.getAttribute("href"))).filter(Boolean);
+    const set = (id) => links.forEach((a) => {
+      const on = a.getAttribute("href") === "#" + id;
+      // scroll only the chip bar (scrollIntoView would also stop the page's momentum scrolling on iOS)
+      if (on && !a.classList.contains("active")) nav.scrollTo({ left: a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2, behavior: "smooth" });
+      a.classList.toggle("active", on);
+    });
+    const io = new IntersectionObserver((entries) => {
+      const vis = entries.filter((en) => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (vis[0]) set(vis[0].target.id);
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    sections.forEach((s) => io.observe(s));
+  });
   document.addEventListener("htmx:responseError", () => {
     const box = $("#toasts");
     if (box) box.insertAdjacentHTML("beforeend", '<div class="toast toast-error">Aktion fehlgeschlagen</div>');

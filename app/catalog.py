@@ -19,17 +19,39 @@ SORTS = {
 }
 KINDS = {"film": "Filme", "doku": "Dokus", "serie": "Serien"}
 
-CARD_COLS = """m.id, m.kind, m.is_doku, m.title, m.tmdb_title, m.year, m.tmdb_year, m.poster_path, m.backdrop_path,
+# Episodes of a series sometimes arrive as single documentaries/films (own title per episode, no episode
+# number) and are matched to the same TMDB show. All media matched to one TMDB show form a group that is
+# listed once: the series entry if there is one, otherwise the oldest entry. Its card and detail page
+# cover the episodes of the whole group.
+GROUP_IDS = ("(SELECT o.id FROM media o WHERE o.id=m.id OR (m.tmdb_type='tv' AND m.tmdb_id IS NOT NULL "
+             "AND o.tmdb_type='tv' AND o.tmdb_id=m.tmdb_id))")
+GROUP_LEAD = ("NOT (m.tmdb_type='tv' AND m.tmdb_id IS NOT NULL AND EXISTS (SELECT 1 FROM media o "
+              "WHERE o.tmdb_type='tv' AND o.tmdb_id=m.tmdb_id AND o.available=1 AND o.id != m.id "
+              "AND ((o.kind='serie') > (m.kind='serie') OR ((o.kind='serie') = (m.kind='serie') AND o.id < m.id))))")
+
+CARD_COLS = f"""m.id, m.kind, m.is_doku, m.title, m.tmdb_title, m.year, m.tmdb_year, m.poster_path, m.backdrop_path,
     m.imdb_rating, m.imdb_votes, m.rt_score, m.score, m.expires_at, m.match_status, m.channels, m.genres,
-    m.first_seen, m.latest_ts, m.overview, m.mv_description, m.runtime,
-    (SELECT COUNT(*) FROM items i WHERE i.media_id=m.id AND i.available=1) AS n_items,
-    (SELECT COUNT(*) FROM items i WHERE i.media_id=m.id AND i.downloaded_path IS NOT NULL) AS n_downloaded,
+    m.first_seen, m.latest_ts, m.overview, m.mv_description, m.runtime, m.tmdb_type,
+    (SELECT COUNT(*) FROM items i WHERE i.media_id IN {GROUP_IDS} AND i.available=1) AS n_items,
+    (SELECT COUNT(*) FROM items i WHERE i.media_id IN {GROUP_IDS} AND i.downloaded_path IS NOT NULL) AS n_downloaded,
     (SELECT COUNT(*) FROM downloads d JOIN items i ON i.id=d.item_id
-       WHERE i.media_id=m.id AND d.status IN ('queued','running')) AS n_active"""
+       WHERE i.media_id IN {GROUP_IDS} AND d.status IN ('queued','running')) AS n_active"""
+
+
+def group_ids(m) -> list[int]:
+    """All media ids of the TMDB show group of m (just [m.id] for everything else)."""
+    if m["tmdb_type"] != "tv" or not m["tmdb_id"]:
+        return [m["id"]]
+    return [r["id"] for r in db.query("SELECT id FROM media WHERE tmdb_type='tv' AND tmdb_id=? ORDER BY "
+                                      "kind='serie' DESC, id", (m["tmdb_id"],))]
+
+
+def is_series(m) -> bool:
+    return m["kind"] == "serie" or m["tmdb_type"] == "tv"
 
 
 def _where(f: dict) -> tuple[list[str], dict]:
-    w = ["m.available=1"]
+    w = ["m.available=1", GROUP_LEAD]
     p: dict = {}
     q = (f.get("q") or "").strip()
     if q:
@@ -40,7 +62,7 @@ def _where(f: dict) -> tuple[list[str], dict]:
     if kind == "doku":
         w.append("(m.kind='doku' OR (m.kind='serie' AND m.is_doku=1))")
     elif kind == "serie":
-        w.append("m.kind='serie'")
+        w.append("(m.kind='serie' OR m.tmdb_type='tv')")
     elif kind == "film":
         w.append("m.kind='film'")
     if f.get("channel"):
@@ -171,7 +193,7 @@ def home_rows() -> list[dict]:
 def hero() -> list:
     min_votes = int(settings.get("min_votes_top") or 0)
     ids = [r["id"] for r in db.query(
-        "SELECT m.id FROM media m WHERE m.available=1 AND m.backdrop_path IS NOT NULL "
+        f"SELECT m.id FROM media m WHERE m.available=1 AND {GROUP_LEAD} AND m.backdrop_path IS NOT NULL "
         "AND m.score IS NOT NULL AND COALESCE(m.imdb_votes,0) >= ? "
         "ORDER BY m.first_seen DESC, m.score DESC LIMIT 40", (min_votes,))]
     return cards(ids)
@@ -181,13 +203,14 @@ def media(media_id: int):
     return db.query_one(f"SELECT {CARD_COLS}, m.* FROM media m WHERE m.id=?", (media_id,))
 
 
-def items_for(media_id: int) -> list:
+def items_for(media_ids: int | list[int]) -> list:
+    ids = [media_ids] if isinstance(media_ids, int) else list(media_ids)
     return db.query(
         "SELECT i.*, (SELECT d.status FROM downloads d WHERE d.item_id=i.id ORDER BY d.id DESC LIMIT 1) AS dl_status, "
         "(SELECT d.progress FROM downloads d WHERE d.item_id=i.id ORDER BY d.id DESC LIMIT 1) AS dl_progress "
-        "FROM items i WHERE i.media_id=? "
+        f"FROM items i WHERE i.media_id IN ({','.join('?' * len(ids))}) "
         "ORDER BY i.available DESC, COALESCE(i.tmdb_season, i.season) IS NULL, COALESCE(i.tmdb_season, i.season), "
-        "COALESCE(i.tmdb_episode, i.episode), i.air_ts", (media_id,))
+        "COALESCE(i.tmdb_episode, i.episode), i.air_ts", ids)
 
 
 def stats() -> dict:
@@ -256,3 +279,47 @@ def overview() -> dict:
     return {"match": {k: m[k] or 0 for k in m.keys()},
             "probes": {k: p[k] or 0 for k in p.keys()}, "probes_found": found, "probe_reasons": reasons,
             "downloads": {k: d[k] or 0 for k in d.keys()}}
+
+
+def library_stats() -> dict:
+    """What has been downloaded so far, the space it takes and what is left on the disk(s). Cached for a minute
+    (every file is stat'ed)."""
+    def load():
+        import os
+        import shutil
+        from pathlib import Path
+
+        rows = db.query(
+            "SELECT i.downloaded_path AS path, m.kind, m.tmdb_type, "
+            "CASE WHEN m.tmdb_type='tv' AND m.tmdb_id IS NOT NULL THEN 'tv' || m.tmdb_id ELSE 'm' || m.id END AS grp "
+            "FROM items i JOIN media m ON m.id=i.media_id WHERE i.downloaded_path IS NOT NULL")
+        out = {"films": 0, "dokus": 0, "series": 0, "episodes": 0, "bytes": 0, "files": 0, "disks": []}
+        series = set()
+        for r in rows:
+            try:
+                out["bytes"] += Path(r["path"]).stat().st_size
+                out["files"] += 1
+            except OSError:
+                continue
+            if r["kind"] == "serie" or r["tmdb_type"] == "tv":
+                series.add(r["grp"])
+                out["episodes"] += 1
+            elif r["kind"] == "doku":
+                out["dokus"] += 1
+            else:
+                out["films"] += 1
+        out["series"] = len(series)
+        seen = set()
+        for key in ("movies_dir", "series_dir"):
+            p = settings.get(key)
+            try:
+                dev = os.stat(p).st_dev
+                if dev in seen:
+                    continue
+                seen.add(dev)
+                u = shutil.disk_usage(p)
+                out["disks"].append({"path": p, "total": u.total, "used": u.used, "free": u.free})
+            except (OSError, TypeError):
+                pass
+        return out
+    return _cached("library_stats", 60, load)

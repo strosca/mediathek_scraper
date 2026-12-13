@@ -1,9 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Entdecken{% endblock %}
+{% from "macros.html" import filter_badge, topbar_title %}
+{% block topbar_tools %}
+  {{ topbar_title(filters) }}
+  <button type="button" class="iconbtn" data-scroll-top="#q" aria-label="Suchen"><svg><use href="#i-search"/></svg></button>
+  <button type="button" class="iconbtn" data-sheet-open="filter-sheet" aria-label="Filter und Sortierung">
+    <svg><use href="#i-filter"/></svg>{{ filter_badge(filters, 'nf-top') }}
+  </button>
+{% endblock %}
 {% block content %}
-<form id="filters" class="browse" action="/browse" method="get"
+<form id="filters" action="/browse" method="get"
       hx-get="/browse" hx-target="#results" hx-push-url="true" hx-trigger="change, submit, input changed delay:350ms from:#q">
-  <div class="browse-bar">
+  <div class="browse"><div class="browse-bar">
     <div class="searchfield">
       <svg class="ico"><use href="#i-search"/></svg>
       <input id="q" type="search" name="q" value="{{ filters.q or '' }}" placeholder="Titel, Serie, Thema suchen …" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
@@ -14,20 +22,10 @@
       <label><input type="radio" name="kind" value="{{ k }}" {{ 'checked' if filters.kind == k }}><span>{{ label }}</span></label>
       {% endfor %}
     </div>
-    <div class="browse-tools">
-      <label class="select">
-        <span class="sr-only">Sortierung</span>
-        <select name="sort">
-          {% for k, (label, _) in sorts.items() %}<option value="{{ k }}" {{ 'selected' if (filters.sort or 'score') == k }}>{{ label }}</option>{% endfor %}
-        </select>
-      </label>
-      <button type="button" class="btn btn-ghost btn-filter" data-sheet-open="filter-sheet">
-        <svg><use href="#i-filter"/></svg>Filter
-        {% set nf = filters|length - (1 if filters.q else 0) - (1 if filters.kind else 0) - (1 if filters.sort else 0) %}
-        {% if nf > 0 %}<span class="count">{{ nf }}</span>{% endif %}
-      </button>
-    </div>
-  </div>
+    <button type="button" class="iconbtn btn-filter" data-sheet-open="filter-sheet" aria-label="Filter und Sortierung">
+      <svg><use href="#i-filter"/></svg>{{ filter_badge(filters, 'nf-bar') }}
+    </button>
+  </div></div>
 
   <div class="sheet" id="filter-sheet" aria-hidden="true">
     <div class="sheet-backdrop" data-sheet-close></div>
@@ -35,6 +33,12 @@
       <div class="sheet-grip"></div>
       <header class="sheet-head"><h3>Filter</h3><button type="button" class="iconbtn" data-sheet-close aria-label="Schließen"><svg><use href="#i-x"/></svg></button></header>
       <div class="sheet-body">
+        <div class="field">
+          <label for="f-sort">Sortierung</label>
+          <select id="f-sort" name="sort">
+            {% for k, (label, _) in sorts.items() %}<option value="{{ k }}" {{ 'selected' if (filters.sort or 'score') == k }}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
         <div class="field">
           <label for="f-channel">Sender</label>
           <select id="f-channel" name="channel">

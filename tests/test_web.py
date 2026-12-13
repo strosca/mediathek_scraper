@@ -115,7 +115,7 @@ def test_status_bar_and_download_facts(clean_db):
         assert 'id="topstatus"' in c.get(url).text, url
     # queued download shows the source it will use
     page = c.get("/downloads").text
-    assert "dl-facts" in page and ">HD<" in page and "3Sat" in page and "1 Std. 37 Min." in page
+    assert "fact-res" in page and ">HD<" in page and "3Sat" in page and "1 Std. 37 Min." in page
 
 
 def test_settings_overview_shows_progress_and_api_usage(clean_db):
@@ -128,7 +128,7 @@ def test_settings_overview_shows_progress_and_api_usage(clean_db):
     c = TestClient(app)
     for html in (c.get("/settings").text, c.get("/jobs").text):
         assert "Filmsuche" in html and "Goldfinger" in html and "IMDb-Datensatz" in html
-        assert "<b>7</b> Anfragen" in html and "3 aus dem Cache" in html
+        assert "Heute 7 Anfragen" in html and "3 aus dem Cache" in html
 
 
 def test_failed_download_retries_with_other_source(clean_db):
@@ -179,3 +179,85 @@ def test_stalled_ffmpeg_is_killed(clean_db, tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="Stream hängt"):
         downloader.manager._ffmpeg(did, "https://x/master.m3u8", tmp_path / "out.mp4", 5800)
     assert time.time() - t0 < 20
+
+
+def _tv_group():
+    """A series plus two episodes that came in as single documentaries but match the same TMDB show."""
+    ids = []
+    for key, kind, title in (("s:vietnam", "serie", "Vietnam"), ("m:v1", "doku", "Vietnam - Déjà vu"),
+                             ("m:v2", "doku", "Vietnam - Der Fluss")):
+        cur = db.execute("INSERT INTO media(key, kind, title, search_text, first_seen, last_seen, tmdb_type, tmdb_id, "
+                         "tmdb_title, tmdb_year, match_status) VALUES(?,?,?,?,?,?,'tv',777,'Vietnam',2017,'matched')",
+                         (key, kind, title, title.lower(), NOW, NOW))
+        mid = cur.lastrowid
+        it = db.execute("INSERT INTO items(media_id, key, title, duration, first_seen, last_seen) VALUES(?,?,?,5400,?,?)",
+                        (mid, "i" + key, title, NOW, NOW)).lastrowid
+        db.execute("INSERT INTO sources(item_id, channel, url, variant) VALUES(?, 'ARD', 'https://x/a.mp4', '')", (it,))
+        ids.append(mid)
+    return ids
+
+
+def test_episodes_imported_as_documentaries_are_listed_under_their_series(clean_db):
+    from app import catalog, downloader
+    sid, d1, d2 = _tv_group()
+    c = TestClient(app)
+    html = c.get("/browse", headers={"HX-Request": "true", "HX-Target": "results"}).text
+    assert html.count('class="card"') == 1 and f'href="/title/{sid}"' in html and "3 Folgen" in html
+    page = c.get(f"/title/{sid}").text
+    assert "Déjà vu" in page and "Der Fluss" in page
+    # without the series entry the oldest documentary leads the group
+    db.execute("UPDATE media SET available=0 WHERE id=?", (sid,))
+    assert [r["id"] for r in catalog.browse({})[0]] == [d1]
+    db.execute("UPDATE media SET available=1 WHERE id=?", (sid,))
+    assert downloader.enqueue_media(sid) == 3
+
+
+def test_tv_matched_documentary_is_named_as_episode():
+    from app import naming
+    m = {"tmdb_title": "Vietnam", "title": "Vietnam - Déjà vu", "kind": "doku", "tmdb_type": "tv",
+         "tmdb_year": 2017, "year": 2017}
+    it = {"tmdb_season": None, "season": None, "tmdb_episode": None, "episode": None, "ep_title": None,
+          "title": "Vietnam - Déjà vu", "air_ts": NOW}
+    p = naming.target_for(m, it, "/F", "/S").as_posix()
+    assert p.startswith("/S/Vietnam/Season ") and p.endswith(" - Déjà vu.mp4")
+    assert naming.target_for({**m, "tmdb_type": "movie"}, it, "/F", "/S").as_posix() == "/F/Vietnam (2017)/Vietnam (2017).mp4"
+
+
+def test_repeatedly_failing_download_leaves_the_auto_download(clean_db):
+    from app import autodl, downloader
+    mid, iid = seed()
+    settings.update({"auto_download": {"enabled": True, "kinds": ["film"], "min_imdb": 6, "min_rt": 0,
+                                       "min_votes": 0, "mode": "any", "max_per_run": 5}})
+    assert [m["id"] for m in autodl.candidates()] == [mid]
+    did = downloader.enqueue(iid, origin="auto")
+    db.execute("UPDATE downloads SET attempts=? WHERE id=?", (downloader.MAX_ATTEMPTS, did))
+    downloader.manager._failed(did, "HTTP 403")
+    assert db.query_one("SELECT status FROM downloads WHERE id=?", (did,))["status"] == "failed"
+    downloader.remove(did)  # even after the failed entry is gone, auto download leaves it alone
+    assert autodl.candidates() == [] and autodl.run() == 0 and autodl.skipped() == 1
+    c = TestClient(app)
+    assert "nach wiederholten Fehlern ausgeschlossen" in c.get("/settings").text
+    assert "wieder" in c.post("/settings/autodl-reset").text
+    assert autodl.skipped() == 0 and [m["id"] for m in autodl.candidates()] == [mid]
+
+
+def test_downloads_page_shows_origin_and_library_stats(clean_db, tmp_path):
+    from app import catalog
+    mid, iid = seed()
+    f = tmp_path / "Arctic (2018).mp4"
+    f.write_bytes(b"\0" * 2_000_000)
+    settings.update({"movies_dir": str(tmp_path), "series_dir": str(tmp_path)})
+    db.execute("UPDATE items SET downloaded_path=? WHERE id=?", (str(f), iid))
+    db.execute("INSERT INTO downloads(item_id, status, origin, target_path, created_at, finished_at) "
+               "VALUES(?, 'done', 'auto', ?, ?, ?)", (iid, str(f), NOW, NOW))
+    catalog._cache.pop("library_stats", None)
+    page = TestClient(app).get("/downloads").text
+    assert 'data-origin="auto"' in page and ">Auto<" in page and "2 MB" in page and "frei von" in page
+    assert catalog.library_stats()["films"] == 1
+
+
+def test_job_summary_is_readable():
+    from app.jobs import summary
+    s = summary('{"media_updated": 21147, "items": 54991, "media_new": 2, "items_new": 2, "seconds": 57.8}')
+    assert s == "21.147 Titel · 54.991 Einträge · 2 neue Titel · 2 neue Einträge · 57,8 s"
+    assert summary({"matched": 0, "errors": 0}) == "nichts zu tun"

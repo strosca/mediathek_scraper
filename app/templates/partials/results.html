@@ -1,5 +1,8 @@
+{% from "macros.html" import filter_badge, topbar_title %}
+{% if oob %}{{ filter_badge(filters, 'nf-top', true) }}{{ filter_badge(filters, 'nf-bar', true) }}{{ topbar_title(filters, true) }}{% endif %}
 <div class="results-head">
-  <span>{{ '{:,}'.format(total).replace(',', '.') }} {{ 'Titel' }}</span>
+  <span>{{ '{:,}'.format(total).replace(',', '.') }} Titel</span>
+  <button type="button" class="pill pill-btn" data-sheet-open="filter-sheet">{{ sorts.get(filters.sort or 'score', sorts['score'])[0] }}<svg><use href="#i-chevron"/></svg></button>
   {% if filters.genre %}<span class="pill">{{ filters.genre }}</span>{% endif %}
   {% if filters.channel %}<span class="pill">{{ filters.channel }}</span>{% endif %}
   {% if filters.expiring %}<span class="pill">läuft bald ab</span>{% endif %}

@@ -4,7 +4,7 @@ Selbst gehostete Web-App, um Filme, Dokumentationen und Serien aus den öffentli
 (Datenquelle: MediathekView-Filmliste) zu durchstöbern, nach IMDb- und Rotten-Tomatoes-Wertung zu sortieren und
 im Plex-Format in die eigene Plex-Bibliothek herunterzuladen.
 
-- Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs Handy (Bottom-Navigation, Filter als Bottom-Sheet, als Web-App installierbar)
+- Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs iPhone (Bottom-Navigation, Kopfzeile klappt beim Scrollen ein, Filter als Bottom-Sheet, als Web-App installierbar)
 - Abgleich mit TMDB (Poster, Beschreibung, Genre, Jahr, IMDb-ID), IMDb-Wertungen aus dem offiziellen IMDb-Datensatz,
   Rotten Tomatoes über OMDb
 - Downloads in höchster Qualität: MP4 direkt, HLS mit ffmpeg ohne Neukodierung, Untertitel als `.de.srt`
@@ -127,17 +127,24 @@ Hinter einem Reverse-Proxy sieht die App nur dessen IP – dann den Proxy absich
 ## Bedienung
 
 - **Start**: Hero-Karussell und Reihen. "Alle" öffnet die Reihe als filterbares Grid.
-- **Entdecken**: Suche, Typ (Film/Doku/Serie), Sortierung (kombiniert, IMDb, RT, neu, Ausstrahlung, läuft bald ab,
-  Jahr, Titel) und Filter (Sender, Genre, Jahr, Mindestwertung, bewertet/unbewertet, in Plex).
+- **Entdecken**: Suche und Typ (Film/Doku/Serie) oben; Sortierung (kombiniert, IMDb, RT, neu, Ausstrahlung, läuft
+  bald ab, Jahr, Titel) und Filter (Sender, Genre, Jahr, Mindestwertung, bewertet/unbewertet, in Plex) im Filter-Sheet.
+  Beim Scrollen verschwindet der Titel der Kopfzeile, Suche und Filter bleiben dort als Knöpfe erreichbar.
+  Folgen, die als einzelne Dokus/Filme ankommen, aber bei TMDB zur selben Serie gehören, erscheinen nur einmal – als
+  Serie, mit allen Folgen auf der Detailseite – und werden als Folgen dieser Serie gespeichert.
 - **Detailseite**: Wertungen, Verfügbarkeit, Qualität, Herunterladen. Bei Serien Folgen nach Staffeln, einzeln oder
   "Alle Folgen herunterladen". Unter **TMDB-Zuordnung** lässt sich ein falscher oder fehlender Treffer per Suche
   korrigieren, entfernen oder neu automatisch abgleichen. Manuelle Entscheidungen überschreibt der Hintergrundabgleich nicht.
-- **Downloads**: laufend (Fortschritt, Geschwindigkeit, Abbrechen), Warteschlange, Fehler (erneut versuchen;
-  HTTP-Downloads werden fortgesetzt), Verlauf.
+- **Downloads**: oben die Bibliothek (Filme, Serien/Folgen, Dokus, belegter Platz, freier Platz der Platte), darunter
+  laufend, Warteschlange, Fehler (erneut versuchen; HTTP-Downloads werden fortgesetzt) und Verlauf. Jede Kachel zeigt
+  „Auto“ oder „Manuell“ und lässt sich filtern; Details, Fehlermeldung und Pfad erscheinen beim Aufklappen.
 - **Auto-Download** (Einstellungen): läuft einmal täglich zur eingestellten Uhrzeit (Standard 06:00; war der Server
   aus, wird der Lauf beim Start nachgeholt). Für Filme/Dokus/Serien ab IMDb-Wert X und/oder RT-Wert Y, mit
   Mindeststimmen und maximaler Anzahl Titel pro Tag. Jeder Titel wird nur einmal eingereiht. Bei Serien werden alle
   verfügbaren Folgen geladen. Unter Status → "Auto-Download → Jetzt starten" lässt er sich sofort testen.
+  Was dreimal hintereinander fehlschlägt, nimmt der Auto-Download danach nicht mehr (auch nicht, wenn der Eintrag
+  aus der Fehlerliste entfernt wurde); von Hand geht es weiterhin. In den Einstellungen lassen sich diese Titel
+  wieder freigeben.
 
 ### Ranking
 
@@ -162,6 +169,9 @@ zuerst Filme, dann Serien, dann Dokus. Titel ohne sicheren Treffer werden nach 3
 <Serien>/Serie/Season 01/Serie - s01e03 - Folgentitel.mp4
 <Serien>/Serie/Season 2026/Serie - 2026-11-29 - Folgentitel.mp4     (ohne Staffel/Folge)
 ```
+
+Dokus/Filme, die TMDB als Serie führt (Folgen ohne Folgennummer im Titel), landen ebenfalls im Serien-Ordner –
+sonst bekämen alle Folgen denselben Filmpfad.
 
 Titel und Jahr kommen von TMDB, sonst aus MediathekView. Dateien entstehen im Temp-Ordner, werden als versteckte
 `.name.part` in den Zielordner verschoben und dann atomar umbenannt. Plex sieht also nie halbe Dateien. Gelöscht man

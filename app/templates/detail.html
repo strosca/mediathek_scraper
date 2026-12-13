@@ -3,7 +3,7 @@
 {% block title %}{{ display_title(m) }}{% endblock %}
 {% block body_class %}has-hero detail-page{% endblock %}
 {% block content %}
-{% set is_series = m.kind == 'serie' %}
+{% set is_series = is_series(m) %}
 {% set all_done = m.n_downloaded and m.n_downloaded >= m.n_items %}
 
 <section class="dhero" {% if m.backdrop_path %}style="--img: url('{{ m.backdrop_path|poster('w1280') }}')"{% endif %}>

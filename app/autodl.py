@@ -33,7 +33,9 @@ def rule_sql(cfg: dict) -> tuple[str, list]:
 
 
 # an item that was never queued and is not on disk yet
-PENDING_ITEM = "i.available=1 AND i.downloaded_path IS NULL AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id)"
+# (items that failed repeatedly are left out for good, see downloader._failed)
+PENDING_ITEM = ("i.available=1 AND i.downloaded_path IS NULL AND i.autodl_skip=0 "
+                "AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id)")
 PENDING_MEDIA = f"EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND {PENDING_ITEM})"
 
 
@@ -80,6 +82,15 @@ def preview(cfg: dict, examples: int = 5) -> dict:
     return out
 
 
+def skipped() -> int:
+    """Items left out of the auto download because they failed repeatedly."""
+    return db.query_one("SELECT COUNT(*) c FROM items WHERE autodl_skip=1 AND downloaded_path IS NULL")["c"]
+
+
+def reset_skipped() -> int:
+    return db.execute("UPDATE items SET autodl_skip=0 WHERE autodl_skip=1").rowcount
+
+
 def parse_time(value: str | None) -> tuple[int, int]:
     try:
         h, m = (int(x) for x in str(value or "06:00").split(":")[:2])
@@ -111,8 +122,7 @@ def run() -> int:
         return 0
     queued = 0
     for m in candidates(cfg, limit=int(cfg.get("max_per_run") or 5)):
-        for it in db.query("SELECT id FROM items i WHERE media_id=? AND available=1 AND downloaded_path IS NULL "
-                           "AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id) "
+        for it in db.query(f"SELECT id FROM items i WHERE media_id=? AND {PENDING_ITEM} "
                            "ORDER BY season, episode, air_ts", (m["id"],)):
             if enqueue(it["id"], origin="auto"):
                 queued += 1

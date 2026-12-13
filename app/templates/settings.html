@@ -17,16 +17,28 @@
 <div class="page settings">
   <header class="page-head">
     <h1>Einstellungen</h1>
-    <p class="muted">Alles wird in der Datenbank gespeichert. Server-Port und Datenordner stehen in <code>config.toml</code>.</p>
   </header>
 
-  <nav class="settings-nav" aria-label="Bereiche">
-    <a href="#bibliothek">Bibliothek</a><a href="#metadaten">Metadaten</a><a href="#ranking">Ranking</a>
-    <a href="#downloads">Downloads</a><a href="#auto">Auto-Download</a><a href="#quellen">Quellen &amp; Filter</a>
-    <a href="#plex">Plex</a><a href="#zugang">Zugang</a><a href="#status">Status</a>
+  <nav class="settings-nav" aria-label="Bereiche" data-spy>
+    <a href="#status">Status</a><a href="#bibliothek">Bibliothek</a><a href="#metadaten">Metadaten</a>
+    <a href="#ranking">Ranking</a><a href="#downloads">Downloads</a><a href="#auto">Auto-Download</a>
+    <a href="#quellen">Quellen</a><a href="#plex">Plex</a><a href="#zugang">Zugang</a>
   </nav>
 
-  <form method="post" action="/settings" class="settings-form" id="settings-form">
+  {#- status first: it is what is looked at most; the form sections follow -#}
+  <section class="card-section" id="status">
+    <h2>Status</h2>
+    <div class="stats">
+      <div><b>{{ '{:,}'.format(stats.total or 0).replace(',', '.') }}</b><span>Titel</span></div>
+      <div><b>{{ '{:,}'.format(stats.films or 0).replace(',', '.') }}</b><span>Filme</span></div>
+      <div><b>{{ '{:,}'.format(stats.serien or 0).replace(',', '.') }}</b><span>Serien</span></div>
+      <div><b>{{ '{:,}'.format(stats.dokus or 0).replace(',', '.') }}</b><span>Dokus</span></div>
+    </div>
+    <p class="small muted">Letzter Import: {{ last_import|int|date('%d.%m. %H:%M') if last_import else 'noch nie' }}{% if last_import_stats %} · {{ last_import_stats|summary }}{% endif %}</p>
+    <div id="jobs" hx-get="/jobs" hx-trigger="every 4s" hx-swap="innerHTML">{% include "partials/jobs.html" %}</div>
+  </section>
+
+  <form method="post" action="/settings" class="settings-form" id="settings-form" data-dirty-form>
     <section class="card-section" id="bibliothek">
       <h2>Bibliothek</h2>
       <p class="muted small">Ziel-Ordner deiner Plex-Bibliotheken. Der Dienst-Benutzer braucht Schreibrechte.</p>
@@ -108,7 +120,7 @@
           Untertitel liegen als <code>.de.srt</code> / <code>.en.srt</code> neben dem Film.</small>
       </div>
       <div class="field">
-        <div class="input-action">
+        <div class="inline-row">
           <span class="small">{{ tracks_stats.total or 0 }} Downloads · <b>{{ tracks_stats.unchecked or 0 }}</b> noch nicht geprüft · {{ tracks_stats.with_en or 0 }} mit englischer Tonspur</span>
           <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/tracks-check" hx-target="#t-tracks">Jetzt prüfen &amp; ergänzen</button>
         </div>
@@ -162,7 +174,15 @@
           <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
         </div>
         <div id="ad-preview" class="ad-preview" aria-live="polite">{% include "partials/autodl_preview.html" %}</div>
-        <p class="small muted">Bei Serien werden alle verfügbaren Folgen geladen.</p>
+        <p class="small muted">Bei Serien werden alle verfügbaren Folgen geladen. Was dreimal hintereinander fehlschlägt,
+          wird danach nicht mehr automatisch geladen.</p>
+        {% if autodl_skipped %}
+        <div class="inline-row">
+          <span class="small"><b>{{ autodl_skipped }}</b> {{ 'Folge/Film' if autodl_skipped == 1 else 'Folgen/Filme' }} nach wiederholten Fehlern ausgeschlossen</span>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/autodl-reset" hx-target="#t-adreset">Wieder zulassen</button>
+        </div>
+        <div id="t-adreset"></div>
+        {% endif %}
       </div>
     </section>
 
@@ -211,15 +231,17 @@
       <div id="t-plex"></div>
     </section>
 
-    <div class="savebar">
-      <span class="muted small hide-sm">Änderungen werden erst beim Speichern übernommen.</span>
-      <button class="btn btn-primary btn-lg" type="submit"><svg><use href="#i-check"/></svg>Speichern</button>
+    {#- appears only when something was changed -#}
+    <div class="savebar" role="status">
+      <span>Nicht gespeichert</span>
+      <button class="btn btn-ghost btn-sm" type="reset">Verwerfen</button>
+      <button class="btn btn-primary btn-sm" type="submit"><svg><use href="#i-check"/></svg>Speichern</button>
     </div>
   </form>
 
   <section class="card-section" id="zugang">
     <h2>Zugang</h2>
-    <p class="muted small">Die Seite ist nur aus dem lokalen Netz erreichbar. Optional zusätzlich mit Passwort.
+    <p class="muted small">Nur aus dem lokalen Netz erreichbar. Port und Datenordner stehen in <code>config.toml</code>. Optional zusätzlich mit Passwort.
       Status: <b>{{ 'Login aktiv' if auth_enabled else 'kein Passwort' }}</b></p>
     <form method="post" action="/settings/password" class="field-row">
       <div class="field"><label for="f-pw">Neues Passwort</label><input id="f-pw" type="password" name="password" autocomplete="new-password" placeholder="leer = Login aus"></div>
@@ -229,20 +251,5 @@
     {% if auth_enabled %}<form method="post" action="/logout"><button class="btn btn-ghost btn-sm">Abmelden</button></form>{% endif %}
   </section>
 
-  <section class="card-section" id="status">
-    <h2>Status</h2>
-    <div class="stats">
-      <div><b>{{ '{:,}'.format(stats.total or 0).replace(',', '.') }}</b><span>Titel</span></div>
-      <div><b>{{ stats.films or 0 }}</b><span>Filme</span></div>
-      <div><b>{{ stats.serien or 0 }}</b><span>Serien</span></div>
-      <div><b>{{ stats.dokus or 0 }}</b><span>Dokus</span></div>
-      <div><b>{{ stats.matched or 0 }}</b><span>TMDB-Treffer</span></div>
-      <div><b>{{ stats.rated or 0 }}</b><span>bewertet</span></div>
-      <div><b>{{ stats.pending or 0 }}</b><span>Abgleich offen</span></div>
-      <div><b>{{ stats.expiry_known or 0 }}</b><span>Ablaufdaten</span></div>
-    </div>
-    <p class="small muted">Letzter Import: {{ last_import|int|date('%d.%m.%Y %H:%M') if last_import else 'noch nie' }}{% if last_import_stats %} · <code>{{ last_import_stats }}</code>{% endif %}</p>
-    <div id="jobs" hx-get="/jobs" hx-trigger="every 4s" hx-swap="innerHTML">{% include "partials/jobs.html" %}</div>
-  </section>
 </div>
 {% endblock %}

@@ -38,10 +38,47 @@ class Job:
             self.last_run = time.time()
 
 
-def _summary(res) -> str:
+# readable job results ("media_updated: 21147, items: 54991, …" -> "21.147 Titel · 54.991 Einträge · …")
+LABELS = {"media_updated": "Titel", "items": "Einträge", "media_new": "neue Titel", "items_new": "neue Einträge",
+          "matched": "zugeordnet", "unmatched": "ohne Treffer", "errors": "Fehler", "ratings": "Wertungen",
+          "probes_checked": "Filmsuche geprüft", "probes_found": "Filme gefunden", "skipped": "übersprungen"}
+
+
+def _num(v) -> str:
+    if isinstance(v, bool):
+        return "ja" if v else "nein"
+    if isinstance(v, float):
+        return f"{v:.1f}".replace(".", ",")
+    if isinstance(v, int):
+        return f"{v:,}".replace(",", ".")
+    return str(v)
+
+
+def summary(res) -> str:
+    if isinstance(res, str):
+        import json
+        try:
+            res = json.loads(res)
+        except ValueError:
+            return res
     if isinstance(res, dict):
-        return ", ".join(f"{k}: {v}" for k, v in res.items())
+        if set(res) == {"skipped"}:
+            return "übersprungen"
+        parts = []
+        for k, v in res.items():
+            if k == "seconds":
+                parts.append(f"{_num(float(v))} s")
+            elif k in LABELS:
+                if v:  # zero counters are noise
+                    parts.append(f"{_num(v)} {LABELS[k]}")
+            else:
+                parts.append(f"{k}: {_num(v)}" if not isinstance(v, int) or v else "")
+        parts = [p for p in parts if p]
+        return " · ".join(parts) or "nichts zu tun"
     return "" if res is None else str(res)
+
+
+_summary = summary
 
 
 JOBS: dict[str, Job] = {}

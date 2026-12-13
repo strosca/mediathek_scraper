@@ -31,13 +31,14 @@
 <a class="card" href="/title/{{ m.id }}">
   <div class="card-poster">
     {{ poster(m) }}
+    {%- set series = is_series(m) %}
     <div class="card-badges">
-      {% if m.n_downloaded and (m.kind != 'serie' or m.n_downloaded >= m.n_items) %}
-        <span class="chip chip-plex"><svg><use href="#i-check"/></svg>In Plex</span>
+      {% if m.n_downloaded and (not series or m.n_downloaded >= m.n_items) %}
+        <span class="plex-badge" title="In Plex" aria-label="In Plex"><svg><use href="#i-check"/></svg></span>
       {% elif m.n_downloaded %}
-        <span class="chip chip-plex">{{ m.n_downloaded }}/{{ m.n_items }}</span>
+        <span class="plex-badge partial" title="{{ m.n_downloaded }} von {{ m.n_items }} Folgen in Plex"><svg><use href="#i-check"/></svg>{{ m.n_downloaded }}/{{ m.n_items }}</span>
       {% elif m.n_active %}
-        <span class="chip chip-busy"><i class="spinner"></i>Lädt</span>
+        <span class="plex-badge busy" title="Wird geladen" aria-label="Wird geladen"><i class="spinner"></i></span>
       {% endif %}
       {{ score_pill(m) }}
     </div>
@@ -49,7 +50,7 @@
     <div class="card-title">{{ display_title(m) }}</div>
     <div class="card-meta">
       {%- if display_year(m) %}<span>{{ display_year(m) }}</span>{% endif -%}
-      {%- if m.kind == 'serie' %}<span>{{ m.n_items }} {{ 'Folge' if m.n_items == 1 else 'Folgen' }}</span>{% endif -%}
+      {%- if series %}<span>{{ m.n_items }} {{ 'Folge' if m.n_items == 1 else 'Folgen' }}</span>{% endif -%}
       {%- if m.imdb_rating %}<span class="m-imdb">★ {{ '%.1f'|format(m.imdb_rating) }}</span>{% endif -%}
       {%- if m.rt_score is not none %}<span class="m-rt">{{ m.rt_score }}%</span>{% endif -%}
       {%- if m.score is none %}<span class="m-unrated">nicht bewertet</span>{% endif -%}
@@ -61,11 +62,22 @@
 <div class="card-dl-box">
   <button type="button" class="card-dl" title="Herunterladen" aria-label="{{ display_title(m) }} herunterladen"
           hx-post="/title/{{ m.id }}/download" hx-target="#toasts" hx-swap="beforeend"
-          {% if m.kind == 'serie' and m.n_items > 1 %}hx-confirm="Alle {{ m.n_items }} Folgen von „{{ display_title(m) }}“ herunterladen?"{% endif %}
+          {% if series and m.n_items > 1 %}hx-confirm="Alle {{ m.n_items }} Folgen von „{{ display_title(m) }}“ herunterladen?"{% endif %}
           hx-on::after-request="if(event.detail.successful){this.classList.add('is-queued');this.disabled=true;this.innerHTML='<svg><use href=\'#i-check\'/></svg>'}">
     <svg><use href="#i-download"/></svg>
   </button>
 </div>
 {%- endif %}
 </div>
+{%- endmacro %}
+
+
+{#- number of active filters (search, type and sort are visible elsewhere); oob=true: HTMX out-of-band update -#}
+{% macro filter_badge(f, id, oob=false) -%}
+  {%- set nf = f|length - (1 if f.q else 0) - (1 if f.kind else 0) - (1 if f.sort else 0) -%}
+  <span id="{{ id }}" class="dot-badge" {% if nf <= 0 %}hidden{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>{{ nf if nf > 0 }}</span>
+{%- endmacro %}
+
+{% macro topbar_title(f, oob=false) -%}
+  <span id="tb-title" class="topbar-title"{% if oob %} hx-swap-oob="true"{% endif %}>{{ kinds.get(f.kind, 'Entdecken') }}{% if f.q %} · „{{ f.q }}“{% endif %}</span>
 {%- endmacro %}

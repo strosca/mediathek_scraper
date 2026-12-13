@@ -57,44 +57,39 @@
 </details>
 {%- endif %}
 
-<div class="api-table-wrap">
-<table class="api-table">
-  <thead><tr><th>API</th><th>Heute</th><th>Status</th></tr></thead>
-  <tbody>
-    <tr>
-      <td><b>TMDB</b><small>kein Tageslimit, ~40 Anfragen/s</small></td>
-      <td><b>{{ n(today.tmdb) }}</b> Anfragen<small>{{ n(today.tmdb_cache) }} aus dem Cache</small></td>
-      <td>
-        {%- if not tmdb_ok %}<span class="pill-warn">kein Key</span>
-        {%- elif today.tmdb_429 %}<span class="pill-warn">{{ today.tmdb_429 }}× gebremst (429)</span>
-        {%- else %}<span class="pill-ok">ok</span>{% endif %}
-        {%- if today.tmdb_err %}<small class="err">{{ today.tmdb_err }} Verbindungsfehler</small>{% endif %}
-        {%- if usage.tmdb_error %}<small>Letzter Fehler {{ usage.tmdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.tmdb_error.msg }}</small>{% endif %}
-      </td>
-    </tr>
-    <tr>
-      <td><b>OMDb</b><small>nur noch für Rotten Tomatoes</small></td>
-      <td>
-        {%- if today.omdb >= 1000000 %}<b>Limit</b> erreicht{% else %}<b>{{ n(today.omdb) }}</b> / {{ n(omdb_limit) }}{% endif %}
-        <small>{{ n(today.omdb_cache) }} aus dem Cache</small>
-      </td>
-      <td>
-        {%- if not omdb_ok %}<span class="pill-warn">kein Key</span>
-        {%- elif today.omdb >= omdb_limit %}<span class="pill-err">Tageslimit – weiter morgen</span>
-        {%- elif today.omdb >= omdb_limit * 0.8 %}<span class="pill-warn">fast aufgebraucht</span>
-        {%- else %}<span class="pill-ok">ok</span>{% endif %}
-        {%- if usage.omdb_error %}<small>Letzte Meldung {{ usage.omdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.omdb_error.msg }}</small>{% endif %}
-      </td>
-    </tr>
-    <tr>
-      <td><b>IMDb-Datensatz</b><small>1 Download pro Tag, nur bei Änderung</small></td>
-      <td>{% if imdb.checked_at %}geprüft {{ imdb.checked_at|date('%H:%M') }}{% else %}–{% endif %}</td>
-      <td>{% if usage.imdb_error %}<span class="pill-err">Fehler</span><small>{{ usage.imdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.imdb_error.msg }}</small>{% elif imdb.loaded_at %}<span class="pill-ok">ok</span>{% else %}<span class="pill-warn">noch nicht geladen</span>{% endif %}</td>
-    </tr>
-  </tbody>
-</table>
-</div>
-<details class="api-history">
+{#- one row per API: name + status on the first line, usage below (a table overflowed on phones) -#}
+<ul class="api-list">
+  <li>
+    <div class="api-head"><strong>TMDB</strong>
+      {%- if not tmdb_ok %}<span class="pill-warn">kein Key</span>
+      {%- elif today.tmdb_429 %}<span class="pill-warn">{{ today.tmdb_429 }}× gebremst</span>
+      {%- else %}<span class="pill-ok">ok</span>{% endif %}
+    </div>
+    <small>Heute {{ n(today.tmdb) }} Anfragen · {{ n(today.tmdb_cache) }} aus dem Cache · kein Tageslimit</small>
+    {%- if today.tmdb_err %}<small class="t-err">{{ today.tmdb_err }} Verbindungsfehler</small>{% endif %}
+    {%- if usage.tmdb_error %}<small class="api-msg">Letzter Fehler {{ usage.tmdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.tmdb_error.msg }}</small>{% endif %}
+  </li>
+  <li>
+    <div class="api-head"><strong>OMDb <small>· Rotten Tomatoes</small></strong>
+      {%- if not omdb_ok %}<span class="pill-warn">kein Key</span>
+      {%- elif today.omdb >= omdb_limit %}<span class="pill-err">Limit – weiter morgen</span>
+      {%- elif today.omdb >= omdb_limit * 0.8 %}<span class="pill-warn">fast aufgebraucht</span>
+      {%- else %}<span class="pill-ok">ok</span>{% endif %}
+    </div>
+    {%- set used = omdb_limit if today.omdb >= 1000000 else today.omdb %}
+    <div class="progress thin"><span style="width: {{ [used / omdb_limit * 100 if omdb_limit else 0, 100]|min|round(1) }}%"></span></div>
+    <small>Heute {{ n(used) }} / {{ n(omdb_limit) }} · {{ n(today.omdb_cache) }} aus dem Cache</small>
+    {%- if usage.omdb_error %}<small class="api-msg">Letzte Meldung {{ usage.omdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.omdb_error.msg }}</small>{% endif %}
+  </li>
+  <li>
+    <div class="api-head"><strong>IMDb-Datensatz</strong>
+      {%- if usage.imdb_error %}<span class="pill-err">Fehler</span>{% elif imdb.loaded_at %}<span class="pill-ok">ok</span>{% else %}<span class="pill-warn">noch nicht geladen</span>{% endif %}
+    </div>
+    <small>{% if imdb.checked_at %}Geprüft {{ imdb.checked_at|date('%H:%M') }}{% else %}Noch nicht geprüft{% endif %} · 1 Download pro Tag, nur bei Änderung</small>
+    {%- if usage.imdb_error %}<small class="api-msg">{{ usage.imdb_error.ts|date('%d.%m. %H:%M') }}: {{ usage.imdb_error.msg }}</small>{% endif %}
+  </li>
+</ul>
+<details class="api-history" data-keep="api-history">
   <summary>Letzte 7 Tage</summary>
   <table class="api-table compact">
     <thead><tr><th>Tag</th><th>TMDB</th><th>TMDB Cache</th><th>OMDb</th></tr></thead>

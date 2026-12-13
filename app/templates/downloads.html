@@ -1,10 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Downloads{% endblock %}
 {% block content %}
-<div class="page">
-  <header class="page-head">
+<div class="page dl-page">
+  <header class="page-head dl-head">
     <h1>Downloads</h1>
-    <p class="muted">Warteschlange, Fortschritt und Verlauf. Fertige Dateien werden in die Plex-Ordner verschoben.</p>
+    {#- filters every list below by origin (pure CSS, survives the polling refresh) -#}
+    <div class="seg seg-sm" role="radiogroup" aria-label="Herkunft">
+      <label><input type="radio" name="dl-origin" id="o-all" checked><span>Alle</span></label>
+      <label><input type="radio" name="dl-origin" id="o-manual"><span>Manuell</span></label>
+      <label><input type="radio" name="dl-origin" id="o-auto"><span>Auto</span></label>
+    </div>
   </header>
   {% if not ffmpeg %}
   <div class="msg msg-warn">ffmpeg wurde nicht gefunden – HLS-Streams (.m3u8) können nicht geladen werden. Unter Debian: <code>sudo apt install ffmpeg</code></div>

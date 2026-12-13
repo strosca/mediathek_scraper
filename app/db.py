@@ -58,6 +58,7 @@ CREATE INDEX IF NOT EXISTS ix_media_kind ON media(kind, available);
 CREATE INDEX IF NOT EXISTS ix_media_score ON media(score);
 CREATE INDEX IF NOT EXISTS ix_media_match ON media(match_status);
 CREATE INDEX IF NOT EXISTS ix_media_imdb ON media(imdb_id);
+CREATE INDEX IF NOT EXISTS ix_media_tmdb ON media(tmdb_type, tmdb_id);
 
 -- A playable unit: the film itself or one episode of a series.
 CREATE TABLE IF NOT EXISTS items (
@@ -242,6 +243,7 @@ MIGRATIONS = [
     ("items", "audio_langs", "TEXT"),                   # audio languages in the downloaded file ("de,en")
     ("items", "sub_langs", "TEXT"),                     # subtitle files next to it ("de,en")
     ("items", "tracks_checked_at", "INTEGER"),
+    ("items", "autodl_skip", "INTEGER NOT NULL DEFAULT 0"),  # failed repeatedly: never queued automatically again
 ]
 
 

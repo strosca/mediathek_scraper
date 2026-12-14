@@ -184,6 +184,40 @@
     }, { rootMargin: "-30% 0px -60% 0px" });
     sections.forEach((s) => io.observe(s));
   });
+
+  // polled blocks (settings → status): an unchanged response is not swapped at all, and a changed one keeps
+  // the scroll position of its lists/tables and which <details> are open – otherwise both reset every few seconds
+  const KEEP = "details, .review-list, .api-table-wrap, [data-keep-scroll]";
+  const snapshot = (root) => {
+    const seen = {};
+    return $$(KEEP, root).map((el) => {
+      // htmx marks freshly swapped elements with htmx-* classes – leave those out of the key
+      const key = el.tagName + "." + [...el.classList].filter((c) => !c.startsWith("htmx-")).join(".");
+      seen[key] = (seen[key] || 0) + 1;
+      return { key: key + "#" + seen[key], open: el.open, top: el.scrollTop, left: el.scrollLeft };
+    });
+  };
+  document.addEventListener("htmx:beforeSwap", (e) => {
+    const t = e.detail.target;
+    if (!t || !t.matches("[data-keep-state]")) return;
+    const html = e.detail.serverResponse;
+    if (html === t._lastHtml) { e.detail.shouldSwap = false; return; }
+    t._lastHtml = html;
+    t._state = snapshot(t);
+  });
+  document.addEventListener("htmx:afterSwap", (e) => {
+    const t = e.target;
+    if (!t.matches || !t.matches("[data-keep-state]") || !t._state) return;
+    const old = new Map(t._state.map((s) => [s.key, s]));
+    snapshot(t).forEach((s, i) => {
+      const prev = old.get(s.key);
+      const el = $$(KEEP, t)[i];
+      if (!prev || !el) return;
+      if (el.tagName === "DETAILS") el.open = prev.open;
+      el.scrollTop = prev.top; el.scrollLeft = prev.left;
+    });
+    t._state = null;
+  });
   document.addEventListener("htmx:responseError", () => {
     const box = $("#toasts");
     if (box) box.insertAdjacentHTML("beforeend", '<div class="toast toast-error">Aktion fehlgeschlagen</div>');

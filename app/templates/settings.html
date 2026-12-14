@@ -35,7 +35,7 @@
       <div><b>{{ '{:,}'.format(stats.dokus or 0).replace(',', '.') }}</b><span>Dokus</span></div>
     </div>
     <p class="small muted">Letzter Import: {{ last_import|int|date('%d.%m. %H:%M') if last_import else 'noch nie' }}{% if last_import_stats %} · {{ last_import_stats|summary }}{% endif %}</p>
-    <div id="jobs" hx-get="/jobs" hx-trigger="every 4s" hx-swap="innerHTML">{% include "partials/jobs.html" %}</div>
+    <div id="jobs" hx-get="/jobs" hx-trigger="every 4s" hx-swap="innerHTML" data-keep-state>{% include "partials/jobs.html" %}</div>
   </section>
 
   <form method="post" action="/settings" class="settings-form" id="settings-form" data-dirty-form>
@@ -171,7 +171,7 @@
         </div>
         <div class="field-row">
           <div class="field"><label for="f-adt">Täglich prüfen um</label><input id="f-adt" type="time" name="ad_time" value="{{ s.auto_download.time or '06:00' }}"></div>
-          <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
+          <div class="field field-end"><small class="hint">Letzter Lauf: {{ autodl_last_run or 'noch nie' }}. Die tägliche Wartung läuft direkt danach. Sofort testen: unten unter Status „Auto-Download → Jetzt starten“.</small></div>
         </div>
         <div id="ad-preview" class="ad-preview" aria-live="polite">{% include "partials/autodl_preview.html" %}</div>
         <p class="small muted">Bei Serien werden alle verfügbaren Folgen geladen. Was dreimal hintereinander fehlschlägt,

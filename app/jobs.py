@@ -127,7 +127,8 @@ async def match_loop() -> None:
             since = time.time() - float(db.kv_get("probes_import_at", "0"))
             if new >= 25 or since > 3600 or await asyncio.to_thread(matcher.probes_pending) == 0:
                 request_local_import()
-        await _wait(job, 5 if busy else 300)
+        # idle: new titles arrive with the film list import, which triggers this job directly
+        await _wait(job, 5 if busy else 1800)
 
 
 def request_local_import() -> None:
@@ -151,16 +152,22 @@ async def imdb_loop() -> None:
 
 
 async def autodl_loop() -> None:
-    """Auto download: once a day at the configured time (or immediately via "Jetzt starten")."""
+    """Once a day at the configured time: auto download (if enabled), then maintenance right after it.
+    Both touch the library disk, so running them back to back lets it spin down for the rest of the day.
+    "Jetzt starten" runs the auto download alone."""
     job = JOBS["autodl"]
     await asyncio.sleep(30)
     forced = False
     while True:
+        now = datetime.now()
         cfg = settings.get("auto_download")
         if forced and not cfg.get("enabled"):
             job.last_run, job.last_result = time.time(), "deaktiviert – nichts geprüft"
-        elif forced or autodl.due(datetime.now(), cfg, db.kv_get("autodl_last_run")):
+        elif forced or autodl.due(now, cfg, db.kv_get("autodl_last_run")):
             await job.run(autodl.run_daily)
+        if not forced and autodl.time_reached(now, cfg, db.kv_get("maintenance_last_run")):
+            db.kv_set("maintenance_last_run", now.date().isoformat())
+            await JOBS["maintenance"].run(_maintenance_work)
         forced = await _wait(job, 60)
 
 
@@ -169,7 +176,7 @@ async def expiry_loop() -> None:
     await asyncio.sleep(20)
     while True:
         res = await job.run(expiry.run_batch)
-        await _wait(job, 30 if res else 900)
+        await _wait(job, 30 if res else 1800)
 
 
 async def tracks_loop() -> None:
@@ -180,18 +187,20 @@ async def tracks_loop() -> None:
             await job.run(tracks.check_library)
 
 
+def _maintenance_work() -> dict:
+    removed = downloader.verify_library()
+    downloader.cleanup_temp()
+    db.execute("DELETE FROM api_cache WHERE fetched_at < ?", (int(time.time()) - 120 * 86400,))
+    db.execute("PRAGMA optimize")
+    return {"fehlende Dateien": removed}
+
+
 async def maintenance_loop() -> None:
+    """Scheduled run: see autodl_loop (daily, right after the auto download). Here only "Jetzt starten"."""
     job = JOBS["maintenance"]
-    await asyncio.sleep(60)
     while True:
-        def work():
-            removed = downloader.verify_library()
-            downloader.cleanup_temp()
-            db.execute("DELETE FROM api_cache WHERE fetched_at < ?", (int(time.time()) - 120 * 86400,))
-            db.execute("PRAGMA optimize")
-            return {"fehlende Dateien": removed}
-        await job.run(work)
-        await _wait(job, 24 * 3600)
+        if await _wait(job, 24 * 3600):
+            await job.run(_maintenance_work)
 
 
 def start() -> None:

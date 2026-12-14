@@ -21,11 +21,11 @@ FastAPI (uvicorn, ein Prozess)
 ├── Web: Jinja-Templates + HTMX, eigenes CSS, kein Build-Schritt
 ├── Hintergrund-Jobs (asyncio, Threads für blockierende Arbeit)
 │   ├── import   – Filmliste laden (ETag), filtern, zusammenführen      (Intervall einstellbar, Standard 24 h)
-│   ├── match    – TMDB-Abgleich, Filmsuche ohne Typ-Hinweis, RT über OMDb    (laufend, gedrosselt)
+│   ├── match    – TMDB-Abgleich, Filmsuche ohne Typ-Hinweis, RT über OMDb    (laufend, gedrosselt; im Leerlauf alle 30 Min.)
 │   ├── imdb     – IMDb-Datensatz title.ratings.tsv.gz laden und übernehmen   (täglich, nur bei Änderung)
 │   ├── autodl   – Auto-Download nach Wertungsregeln                          (einmal täglich, Standard 06:00)
-│   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt)
-│   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich)
+│   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt; im Leerlauf alle 30 Min.)
+│   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich, direkt nach autodl)
 ├── Download-Worker (Threads, Anzahl einstellbar)
 └── SQLite (WAL) – Katalog, Settings, Download-Queue, API-Cache
 ```
@@ -145,6 +145,8 @@ Hinter einem Reverse-Proxy sieht die App nur dessen IP – dann den Proxy absich
   Was dreimal hintereinander fehlschlägt, nimmt der Auto-Download danach nicht mehr (auch nicht, wenn der Eintrag
   aus der Fehlerliste entfernt wurde); von Hand geht es weiterhin. In den Einstellungen lassen sich diese Titel
   wieder freigeben.
+- **Wartung**: läuft täglich direkt nach dem Auto-Download zur selben Uhrzeit (auch wenn der Auto-Download aus ist).
+  So wird die Platte mit der Mediathek nur einmal am Tag geweckt und kann sonst im Spindown bleiben.
 
 ### Ranking
 

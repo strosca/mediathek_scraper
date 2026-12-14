@@ -110,6 +110,14 @@ svg { width: 20px; height: 20px; flex: none; }
 @media (min-width: 900px) { .tabbar { display: none; } }
 
 main { padding-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); }
+/* phones: slimmer bar, solid instead of frosted – the app still runs up under the status bar,
+   but the band at the top is narrower and not blurred */
+@media (max-width: 899px) {
+  :root { --topbar-h: 50px; }
+  .topbar { gap: 12px; background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 9px; }
+  .brand-mark svg { width: 18px; height: 18px; }
+}
 .has-hero main { padding-top: 0; }
 
 /* ---------------------------------------------------------------- buttons */

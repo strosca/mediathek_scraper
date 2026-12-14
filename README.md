@@ -21,11 +21,11 @@ FastAPI (uvicorn, ein Prozess)
 ├── Web: Jinja-Templates + HTMX, eigenes CSS, kein Build-Schritt
 ├── Hintergrund-Jobs (asyncio, Threads für blockierende Arbeit)
 │   ├── import   – Filmliste laden (ETag), filtern, zusammenführen      (Intervall einstellbar, Standard 24 h)
-│   ├── match    – TMDB-Abgleich, Filmsuche ohne Typ-Hinweis, RT über OMDb    (laufend, gedrosselt)
+│   ├── match    – TMDB-Abgleich, Filmsuche ohne Typ-Hinweis, RT über OMDb    (laufend, gedrosselt; im Leerlauf alle 30 Min.)
 │   ├── imdb     – IMDb-Datensatz title.ratings.tsv.gz laden und übernehmen   (täglich, nur bei Änderung)
 │   ├── autodl   – Auto-Download nach Wertungsregeln                          (einmal täglich, Standard 06:00)
-│   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt)
-│   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich)
+│   ├── expiry   – "Verfügbar bis" von ARD/ZDF/ARTE/SRF/ORF … nachschlagen     (laufend, gedrosselt; im Leerlauf alle 30 Min.)
+│   └── maintenance – gelöschte Dateien erkennen, Temp/Cache aufräumen         (täglich, direkt nach autodl)
 ├── Download-Worker (Threads, Anzahl einstellbar)
 └── SQLite (WAL) – Katalog, Settings, Download-Queue, API-Cache
 ```
@@ -138,6 +138,8 @@ Hinter einem Reverse-Proxy sieht die App nur dessen IP – dann den Proxy absich
   aus, wird der Lauf beim Start nachgeholt). Für Filme/Dokus/Serien ab IMDb-Wert X und/oder RT-Wert Y, mit
   Mindeststimmen und maximaler Anzahl Titel pro Tag. Jeder Titel wird nur einmal eingereiht. Bei Serien werden alle
   verfügbaren Folgen geladen. Unter Status → "Auto-Download → Jetzt starten" lässt er sich sofort testen.
+- **Wartung**: läuft täglich direkt nach dem Auto-Download zur selben Uhrzeit (auch wenn der Auto-Download aus ist).
+  So wird die Platte mit der Mediathek nur einmal am Tag geweckt und kann sonst im Spindown bleiben.
 
 ### Ranking
 

@@ -90,12 +90,16 @@ def parse_time(value: str | None) -> tuple[int, int]:
     return 6, 0
 
 
-def due(now: datetime, cfg: dict, last_run_date: str | None) -> bool:
-    """Daily run: enabled, today's run time reached and not yet run today (catches up after downtime)."""
-    if not cfg.get("enabled"):
-        return False
+def time_reached(now: datetime, cfg: dict, last_run_date: str | None) -> bool:
+    """Today's run time reached and not yet run today (catches up after downtime). Ignores "enabled":
+    the daily maintenance uses the same time, so the library disk wakes up only once a day."""
     h, m = parse_time(cfg.get("time"))
     return (now.hour, now.minute) >= (h, m) and last_run_date != now.date().isoformat()
+
+
+def due(now: datetime, cfg: dict, last_run_date: str | None) -> bool:
+    """Daily run: enabled, today's run time reached and not yet run today (catches up after downtime)."""
+    return bool(cfg.get("enabled")) and time_reached(now, cfg, last_run_date)
 
 
 def run_daily() -> str:

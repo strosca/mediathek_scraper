@@ -130,6 +130,26 @@
           Tonspuren werden dabei korrekt als Deutsch/Englisch markiert, die Audiodeskription fliegt raus.
           Neue Downloads bekommen das automatisch. Gilt für die gespeicherten Einstellungen.</small>
       </div>
+      <div class="field">
+        <div class="input-action">
+          <span class="small">Plex-Ordnerstruktur der bisherigen Downloads</span>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/structure-check" hx-target="#t-structure">Struktur prüfen &amp; korrigieren</button>
+        </div>
+        <div id="t-structure"></div>
+        <small class="hint">Verschiebt alle Downloads, die nicht dem aktuellen Schema entsprechen, samt <code>.srt</code> an die
+          richtige Stelle (<code>Serie/Season 01/Serie - S01E02 - Titel.mp4</code>), räumt leere Ordner weg und lässt Plex
+          neu scannen. Läuft auch bei der täglichen Wartung mit.</small>
+      </div>
+      <div class="field">
+        <div class="input-action">
+          <span class="small">Was ist schon in Plex?</span>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/library-check" hx-target="#t-library">Bibliothek abgleichen</button>
+        </div>
+        <div id="t-library"></div>
+        <small class="hint">Durchsucht die Film- und Serienordner und markiert alles, was dort schon liegt, wieder als „in Plex“
+          (z. B. nach dem Aus- und wieder Einhängen der Platte). Findet auch Dateien mit älterer Benennung und bringt sie gleich in die
+          aktuelle Struktur. Ist ein Bibliotheksordner leer oder nicht erreichbar, vergisst die Wartung nichts mehr.</small>
+      </div>
       <p class="small muted">ffmpeg: {% if ffmpeg %}<code>{{ ffmpeg }}</code>{% else %}<b class="warn">nicht gefunden</b> – für HLS-Streams nötig{% endif %}</p>
     </section>
 

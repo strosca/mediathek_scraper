@@ -168,8 +168,9 @@ zuerst Filme, dann Serien, dann Dokus. Titel ohne sicheren Treffer werden nach 3
 ```
 <Filme>/Titel (Jahr)/Titel (Jahr).mp4
 <Filme>/Titel (Jahr)/Titel (Jahr).de.srt
-<Serien>/Serie/Season 01/Serie - s01e03 - Folgentitel.mp4
-<Serien>/Serie/Season 2026/Serie - 2026-11-29 - Folgentitel.mp4     (ohne Staffel/Folge)
+<Serien>/Serie/Season 01/Serie - S01E03 - Folgentitel.mp4
+<Serien>/Serie/Season 01/Serie - S01E03 - Folgentitel.de.srt   (Untertitel daneben, Tonspuren stecken in der MP4)
+(Folge ohne Staffel → Season 01; Folgen ganz ohne Nummer werden in Season 01 nach Sendedatum durchnummeriert)
 ```
 
 Dokus/Filme, die TMDB als Serie führt (Folgen ohne Folgennummer im Titel), landen ebenfalls im Serien-Ordner –
@@ -178,6 +179,10 @@ sonst bekämen alle Folgen denselben Filmpfad.
 Titel und Jahr kommen von TMDB, sonst aus MediathekView. Dateien entstehen im Temp-Ordner, werden als versteckte
 `.name.part` in den Zielordner verschoben und dann atomar umbenannt. Plex sieht also nie halbe Dateien. Gelöscht man
 eine Datei in Plex, merkt die tägliche Wartung das und der Titel gilt wieder als "nicht in Plex".
+Ist ein Bibliotheksordner leer oder nicht erreichbar (Platte nicht gemountet), überspringt die Wartung diese Prüfung.
+Unter Einstellungen gibt es dazu zwei Buttons: **Bibliothek abgleichen** markiert alles, was schon in den Ordnern liegt,
+wieder als "in Plex" (erkennt auch ältere Benennungen), **Struktur prüfen & korrigieren** verschiebt bestehende
+Downloads samt `.srt` ins aktuelle Schema. Beides läuft auch in der täglichen Wartung mit.
 
 ## Update
 

@@ -98,10 +98,40 @@ def select_source(item_id: int, pref: str | None = None, exclude: set[str] | fro
     return best[1]
 
 
+def _effective_ep(r) -> tuple[int | None, int | None]:
+    if r["tmdb_episode"] is not None:
+        return r["tmdb_season"], r["tmdb_episode"]
+    return r["season"], r["episode"]
+
+
+def episode_numbers(rows) -> dict[int, int]:
+    """item id -> season-1 number for the episodes of one series that have no episode number at all:
+    numbered by air date, after the highest numbered episode of season 1 so nothing collides."""
+    top = 0
+    unnumbered = []
+    for r in rows:
+        sn, ep = _effective_ep(r)
+        if ep is None:
+            unnumbered.append(r)
+        elif sn in (None, 1):
+            top = max(top, ep)
+    unnumbered.sort(key=lambda r: (r["air_ts"] or 0, r["id"]))
+    return {r["id"]: top + i for i, r in enumerate(unnumbered, 1)}
+
+
+def episode_index(item) -> int | None:
+    if _effective_ep(item)[1] is not None:
+        return None
+    rows = db.query("SELECT id, air_ts, season, episode, tmdb_season, tmdb_episode FROM items WHERE media_id=?",
+                    (item["media_id"],))
+    return episode_numbers(rows).get(item["id"])
+
+
 def target_path(item_id: int) -> Path:
     item = db.query_one("SELECT * FROM items WHERE id=?", (item_id,))
     media = db.query_one("SELECT * FROM media WHERE id=?", (item["media_id"],))
-    return naming.target_for(media, item, settings.get("movies_dir"), settings.get("series_dir"))
+    idx = episode_index(item) if naming.is_series(media) else None
+    return naming.target_for(media, item, settings.get("movies_dir"), settings.get("series_dir"), idx)
 
 
 # ------------------------------------------------------------------------------- queue API
@@ -479,14 +509,137 @@ def _move_into_place(src: Path, final: Path) -> None:
         pass
 
 
+def library_roots() -> list[Path]:
+    return [Path(d) for d in (settings.get("movies_dir"), settings.get("series_dir")) if d]
+
+
+def root_online(root: Path) -> bool:
+    """A library folder that is missing or empty is most likely an unmounted drive, not a deleted library."""
+    try:
+        return root.is_dir() and any(root.iterdir())
+    except OSError:
+        return False
+
+
 def verify_library() -> int:
-    """Forget downloads whose file was deleted from the library."""
+    """Forget downloads whose file was deleted from the library.
+    Skipped for library folders that are offline (unmounted), otherwise every download would be forgotten."""
+    roots = library_roots()
+    offline = [r for r in roots if not root_online(r)]
+    for r in offline:
+        log.warning("Bibliotheksordner leer oder nicht erreichbar (nicht gemountet?): %s – Prüfung übersprungen", r)
     n = 0
     for r in db.query("SELECT id, downloaded_path FROM items WHERE downloaded_path IS NOT NULL"):
-        if not Path(r["downloaded_path"]).exists():
+        p = Path(r["downloaded_path"])
+        if any(p.is_relative_to(o) for o in offline):
+            continue
+        if not p.exists():
             db.execute("UPDATE items SET downloaded_path=NULL, downloaded_at=NULL WHERE id=?", (r["id"],))
             n += 1
     return n
+
+
+def _library_index(roots: list[Path]) -> dict[str, Path]:
+    """Lower-cased path -> real path of every video file below the library roots."""
+    index: dict[str, Path] = {}
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for f in filenames:
+                if f.lower().endswith((".mp4", ".mkv", ".m4v")) and not f.startswith("."):
+                    p = Path(dirpath) / f
+                    index[str(p).lower()] = p
+    return index
+
+
+def _candidates(media, item, ep_idx: int | None, movies_dir: str, series_dir: str) -> list[Path]:
+    """Current name first, then names older versions of this program used (s01e01, date/year seasons)."""
+    out = [naming.target_for(media, item, movies_dir, series_dir, ep_idx)]
+    if naming.is_series(media):
+        title = media["tmdb_title"] or media["title"]
+        out.append(naming.episode_path(series_dir, title, None, None, item["ep_title"], item["air_ts"]))
+        if media["tmdb_title"] and media["tmdb_title"] != media["title"]:
+            out.append(naming.episode_path(series_dir, media["title"], None, None, item["ep_title"], item["air_ts"]))
+    elif media["tmdb_title"] and media["tmdb_title"] != media["title"]:
+        out.append(naming.movie_path(movies_dir, media["title"], media["year"]))
+    return out
+
+
+def rescan_library() -> dict:
+    """Find files that are already in the library and mark their items as downloaded again
+    (e.g. after the drive was unmounted and the daily check forgot them)."""
+    movies_dir, series_dir = settings.get("movies_dir"), settings.get("series_dir")
+    roots = [r for r in library_roots() if root_online(r)]
+    if not roots:
+        return {"Fehler": "Bibliotheksordner leer oder nicht erreichbar"}
+    index = _library_index(roots)
+    medias = {m["id"]: m for m in db.query("SELECT * FROM media")}
+    by_media: dict[int, list] = {}
+    for it in db.query("SELECT * FROM items"):
+        by_media.setdefault(it["media_id"], []).append(it)
+    found = already = 0
+    now = int(time.time())
+    with db.tx() as conn:
+        for mid, items in by_media.items():
+            m = medias.get(mid)
+            if not m:
+                continue
+            numbers = episode_numbers(items) if naming.is_series(m) else {}
+            for it in items:
+                if it["downloaded_path"] and Path(it["downloaded_path"]).exists():
+                    already += 1
+                    continue
+                for cand in _candidates(m, it, numbers.get(it["id"]), movies_dir, series_dir):
+                    hit = index.get(str(cand).lower())
+                    if hit:
+                        conn.execute("UPDATE items SET downloaded_path=?, downloaded_at=COALESCE(downloaded_at, ?) "
+                                     "WHERE id=?", (str(hit), now, it["id"]))
+                        found += 1
+                        break
+    log.info("Bibliothek abgeglichen: %d wiedergefunden, %d schon markiert, %d Videodateien", found, already, len(index))
+    return {"wiedergefunden": found, "schon markiert": already, "Videodateien": len(index)}
+
+
+def _remove_empty_dirs(folder: Path, roots: set[Path]) -> None:
+    while folder not in roots and folder.parent != folder:
+        try:
+            folder.rmdir()          # only succeeds when empty
+        except OSError:
+            return
+        folder = folder.parent
+
+
+def relocate_library() -> int:
+    """Move downloads whose path no longer follows the current naming (e.g. after a TMDB match or a naming
+    fix) to the right place, subtitles included, and let Plex rescan both folders."""
+    roots = set(library_roots())
+    moved = 0
+    for r in db.query("SELECT id, downloaded_path FROM items WHERE downloaded_path IS NOT NULL"):
+        old = Path(r["downloaded_path"])
+        try:
+            new = target_path(r["id"])
+        except Exception as e:  # noqa: BLE001 – one bad row must not stop the run
+            log.warning("Zielpfad für Item %s nicht bestimmbar: %s", r["id"], e)
+            continue
+        if new == old or not old.exists():
+            continue
+        if new.exists() and not new.samefile(old):
+            log.warning("Umbenennen übersprungen, Ziel existiert schon: %s", new)
+            continue
+        new.parent.mkdir(parents=True, exist_ok=True)
+        subs = naming.sidecars(old)
+        os.replace(old, new)
+        for sub in subs:
+            dest = new.with_name(new.stem + sub.name[len(old.stem):])
+            if not dest.exists():
+                os.replace(sub, dest)
+        db.execute("UPDATE items SET downloaded_path=? WHERE id=?", (str(new), r["id"]))
+        log.info("Verschoben: %s -> %s", old, new)
+        _remove_empty_dirs(old.parent, roots)
+        plex.scan_path(old.parent if old.parent.exists() else old.parent.parent)
+        plex.scan_path(new.parent)
+        moved += 1
+    return moved
 
 
 manager = DownloadManager()

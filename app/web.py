@@ -16,7 +16,6 @@ from fastapi.templating import Jinja2Templates
 from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings, tracks
 from .auth import hash_password, verify_password
 from .config import BASE_DIR
-from .naming import target_for
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -175,7 +174,7 @@ def detail(request: Request, media_id: int):
     target = None
     if main_item:
         try:
-            target = target_for(m, main_item, settings.get("movies_dir"), settings.get("series_dir"))
+            target = downloader.target_path(main_item["id"])
         except Exception:  # noqa: BLE001
             target = None
     sources = db.query("SELECT s.* FROM sources s WHERE s.item_id=? ORDER BY s.quality_rank DESC",
@@ -449,6 +448,28 @@ def tracks_check(request: Request):
     jobs.trigger("tracks")
     return render(request, "partials/test_result.html",
                   {"ok": True, "msg": "Gestartet. Das kann dauern (pro Film wird ggf. die OV geladen) – Ergebnis unter Status."})
+
+
+@router.post("/settings/structure-check", response_class=HTMLResponse)
+def structure_check(request: Request):
+    """Start the job that moves existing downloads into the current Plex structure."""
+    job = jobs.JOBS.get("structure")
+    if job and job.running:
+        return render(request, "partials/test_result.html", {"ok": True, "msg": "Läuft bereits – Fortschritt unter Status."})
+    jobs.trigger("structure")
+    return render(request, "partials/test_result.html",
+                  {"ok": True, "msg": "Gestartet – Ergebnis (Anzahl verschobener Dateien) unter Status."})
+
+
+@router.post("/settings/library-check", response_class=HTMLResponse)
+def library_check(request: Request):
+    """Start the job that re-marks titles whose files are already in the library."""
+    job = jobs.JOBS.get("library")
+    if job and job.running:
+        return render(request, "partials/test_result.html", {"ok": True, "msg": "Läuft bereits – Fortschritt unter Status."})
+    jobs.trigger("library")
+    return render(request, "partials/test_result.html",
+                  {"ok": True, "msg": "Gestartet – Ergebnis (wiedergefundene Titel) unter Status."})
 
 
 @router.post("/settings/check-path", response_class=HTMLResponse)

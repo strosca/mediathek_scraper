@@ -187,12 +187,41 @@ async def tracks_loop() -> None:
             await job.run(tracks.check_library)
 
 
+def _structure_work() -> dict:
+    return {"geprüft": "alle Downloads", "verschoben": downloader.relocate_library()}
+
+
+async def structure_loop() -> None:
+    """Existing downloads into the current Plex structure. On demand (settings button); also part of the maintenance."""
+    job = JOBS["structure"]
+    while True:
+        if await _wait(job, 24 * 3600):
+            await job.run(_structure_work)
+
+
+def _library_work() -> dict:
+    res = downloader.rescan_library()
+    if "Fehler" not in res:
+        res["verschoben"] = downloader.relocate_library()
+    return res
+
+
+async def library_loop() -> None:
+    """Re-mark files that are already in the library. On demand (settings button)."""
+    job = JOBS["library"]
+    while True:
+        if await _wait(job, 24 * 3600):
+            await job.run(_library_work)
+
+
 def _maintenance_work() -> dict:
+    found = downloader.rescan_library().get("wiedergefunden", 0)
     removed = downloader.verify_library()
+    moved = downloader.relocate_library()
     downloader.cleanup_temp()
     db.execute("DELETE FROM api_cache WHERE fetched_at < ?", (int(time.time()) - 120 * 86400,))
     db.execute("PRAGMA optimize")
-    return {"fehlende Dateien": removed}
+    return {"wiedergefunden": found, "fehlende Dateien": removed, "umbenannt": moved}
 
 
 async def maintenance_loop() -> None:
@@ -207,9 +236,11 @@ def start() -> None:
     for name, label in [("import", "Filmliste aktualisieren"), ("match", "Abgleich TMDB/OMDb"),
                         ("imdb", "IMDb-Wertungen (Datensatz)"),
                         ("autodl", "Auto-Download (täglich)"), ("expiry", "Ablaufdaten"),
-                        ("tracks", "Tonspuren & Untertitel (bestehende Downloads)"), ("maintenance", "Wartung")]:
+                        ("tracks", "Tonspuren & Untertitel (bestehende Downloads)"),
+                        ("structure", "Plex-Ordnerstruktur (bestehende Downloads)"),
+                        ("library", "Bibliothek abgleichen (was ist schon in Plex)"), ("maintenance", "Wartung")]:
         JOBS[name] = Job(name, label)
-    loop_fns = [import_loop, match_loop, imdb_loop, autodl_loop, expiry_loop, tracks_loop, maintenance_loop]
+    loop_fns = [import_loop, match_loop, imdb_loop, autodl_loop, expiry_loop, tracks_loop, structure_loop, library_loop, maintenance_loop]
     for fn in loop_fns:
         _tasks.append(asyncio.create_task(fn(), name=fn.__name__))
     downloader.manager.start()

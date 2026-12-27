@@ -4,7 +4,7 @@ Selbst gehostete Web-App, um Filme, Dokumentationen und Serien aus den öffentli
 (Datenquelle: MediathekView-Filmliste) zu durchstöbern, nach IMDb- und Rotten-Tomatoes-Wertung zu sortieren und
 im Plex-Format in die eigene Plex-Bibliothek herunterzuladen.
 
-- Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs iPhone (Bottom-Navigation, Kopfzeile klappt beim Scrollen ein, Filter als Bottom-Sheet, als Web-App installierbar)
+- Oberfläche mit Poster-Kacheln, Reihen ("Top bewertet", "Neu", "Läuft bald ab", Genres …), Suche und Filtern, optimiert fürs iPhone (Bottom-Navigation, feste Kopfzeile, Filter als Bottom-Sheet, als Web-App installierbar)
 - Abgleich mit TMDB (Poster, Beschreibung, Genre, Jahr, IMDb-ID), IMDb-Wertungen aus dem offiziellen IMDb-Datensatz,
   Rotten Tomatoes über OMDb
 - Downloads in höchster Qualität: MP4 direkt, HLS mit ffmpeg ohne Neukodierung, Untertitel als `.de.srt`
@@ -161,7 +161,7 @@ Besucher von außen für das Heimnetz.
 - **Start**: Hero-Karussell und Reihen. "Alle" öffnet die Reihe als filterbares Grid.
 - **Entdecken**: Suche und Typ (Film/Doku/Serie) oben; Sortierung (kombiniert, IMDb, RT, neu, Ausstrahlung, läuft
   bald ab, Jahr, Titel) und Filter (Sender, Genre, Jahr, Mindestwertung, bewertet/unbewertet, in Plex) im Filter-Sheet.
-  Beim Scrollen verschwindet der Titel der Kopfzeile, Suche und Filter bleiben dort als Knöpfe erreichbar.
+  Beim Scrollen erscheinen Suche und Filter als Knöpfe in der Kopfzeile.
   Folgen, die als einzelne Dokus/Filme ankommen, aber bei TMDB zur selben Serie gehören, erscheinen nur einmal – als
   Serie, mit allen Folgen auf der Detailseite – und werden als Folgen dieser Serie gespeichert.
 - **Detailseite**: Wertungen, Verfügbarkeit, Qualität, Herunterladen. Bei Serien Folgen nach Staffeln, einzeln oder

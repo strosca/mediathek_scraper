@@ -77,7 +77,3 @@
   {%- set nf = f|length - (1 if f.q else 0) - (1 if f.kind else 0) - (1 if f.sort else 0) -%}
   <span id="{{ id }}" class="dot-badge" {% if nf <= 0 %}hidden{% endif %}{% if oob %} hx-swap-oob="true"{% endif %}>{{ nf if nf > 0 }}</span>
 {%- endmacro %}
-
-{% macro topbar_title(f, oob=false) -%}
-  <span id="tb-title" class="topbar-title"{% if oob %} hx-swap-oob="true"{% endif %}>{{ kinds.get(f.kind, 'Entdecken') }}{% if f.q %} · „{{ f.q }}“{% endif %}</span>
-{%- endmacro %}

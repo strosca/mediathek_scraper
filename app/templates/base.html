@@ -16,9 +16,9 @@
   <title>{% block title %}Mediathek{% endblock %} · Mediathek → Plex</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v=8">
+  <link rel="stylesheet" href="/static/app.css?v=9">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js?v=7" defer></script>
+  <script src="/static/app.js?v=8" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}{% if self.topbar_tools()|trim %} has-tools{% endif %}" hx-headers='{"X-Requested-With": "htmx"}'>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -49,7 +49,7 @@
     <span class="brand-mark"><svg><use href="#i-plex"/></svg></span>
     <span class="brand-name">Mediathek</span>
   </a>
-  {#- shown instead of the title once the page is scrolled (phone): e.g. the filter button of "Entdecken" -#}
+  {#- shown on the right once the page is scrolled (phone): e.g. the filter button of "Entdecken" -#}
   <div class="topbar-tools">{% block topbar_tools %}{% endblock %}</div>
   <nav class="topnav" aria-label="Hauptnavigation">
     {% set path = request.url.path %}

@@ -4,8 +4,8 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   let lockedY = null;
 
-  // header collapses while scrolling (phone): the title goes, page tools (filter button …) take its place.
-  // The bar is fixed and main keeps its padding, so the content never jumps.
+  // phone: once the page is scrolled, page tools (filter button …) appear in the header next to the title.
+  // The header itself keeps its height.
   const body = document.body;
   const onScroll = () => {
     if (lockedY !== null) return;  // a sheet pinned the body: scrollY is 0 then, keep the state

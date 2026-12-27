@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Entdecken{% endblock %}
-{% from "macros.html" import filter_badge, topbar_title %}
+{% from "macros.html" import filter_badge %}
 {% block topbar_tools %}
-  {{ topbar_title(filters) }}
   <button type="button" class="iconbtn" data-scroll-top="#q" aria-label="Suchen"><svg><use href="#i-search"/></svg></button>
   <button type="button" class="iconbtn" data-sheet-open="filter-sheet" aria-label="Filter und Sortierung">
     <svg><use href="#i-filter"/></svg>{{ filter_badge(filters, 'nf-top') }}

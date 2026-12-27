@@ -25,24 +25,15 @@
   --shadow: 0 10px 30px -10px rgba(0, 0, 0, .6);
   --shadow-lg: 0 30px 60px -20px rgba(0, 0, 0, .75);
   --gutter: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-  --topbar-h: 56px;
+  --topbar-h: 48px;
   --tabbar-h: 64px;
-  /* iOS 26 Safari softens the area under the status bar and a bit below it: the solid header starts there and
-     its content only below that zone. Without a notch/status bar (inset 0) this stays 0. Same as plex_modifier. */
-  --top-safe: calc(env(safe-area-inset-top, 0px) + min(26px, env(safe-area-inset-top, 0px)));
+  --top-safe: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --font: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: dark;
 }
 @media (min-width: 768px) { :root { --gutter: max(32px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); --topbar-h: 68px; } }
-/* current height of the header row: on phones it collapses while scrolling (title gone; pages with tools keep a
-   slim row with them). Sticky elements below the header follow it. */
-body { --bar-h: var(--topbar-h); }
-@media (max-width: 899px) {
-  body.is-compact { --bar-h: 0px; }
-  body.is-compact.has-tools { --bar-h: 48px; }
-}
 @media (min-width: 1400px) { :root { --gutter: 56px; } }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -71,24 +62,23 @@ svg { width: 20px; height: 20px; flex: none; }
 ::selection { background: rgba(255, 178, 36, .35); }
 
 /* ---------------------------------------------------------------- topbar */
-/* Solid (no blur, no translucency, no bottom line): iOS Safari would otherwise lay its own blur over it. */
+/* Same as sim_broker: solid, flush with the top edge, directly below the status bar and always the same height.
+   Without a solid bar up there iOS 26 lays its own blur over the content. */
 .topbar {
-  position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--bar-h); overflow: hidden;
+  position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--topbar-h);
   display: flex; align-items: center; gap: 20px; padding: 0 var(--gutter);
   padding-top: var(--top-safe); box-sizing: content-box;
-  background: var(--bg);
-  transition: height .28s var(--ease);
+  background-color: var(--bg);
 }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 18px; letter-spacing: -.02em; transition: opacity .2s, transform .28s var(--ease); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 18px; letter-spacing: -.02em; }
 .brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--accent-grad); color: var(--accent-ink); box-shadow: 0 6px 18px -6px rgba(255, 150, 50, .6); }
 .brand-mark svg { width: 19px; height: 19px; }
 .brand-mark.lg { width: 56px; height: 56px; border-radius: 16px; }
 .brand-mark.lg svg { width: 32px; height: 32px; }
-/* compact row (phone, scrolled): page tools instead of the title */
-.topbar-tools { display: none; align-items: center; gap: 4px; flex: 1; min-width: 0; }
-.topbar-title { flex: 1; min-width: 0; font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* phone, scrolled: page tools (filter button ...) appear on the right, the title stays */
+.topbar-tools { display: none; align-items: center; gap: 4px; margin-left: auto; }
 @media (max-width: 899px) {
-  .is-compact .topbar .brand, .is-compact .topbar .topstatus { display: none; }
+  .is-compact.has-tools .topstatus { display: none; }
   .is-compact .topbar-tools { display: flex; animation: tools-in .25s var(--ease) both; }
 }
 @keyframes tools-in { from { opacity: 0; transform: translateY(6px); } }
@@ -158,7 +148,7 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 .hero { position: relative; height: min(calc(78svh - var(--topbar-h)), 680px); min-height: 440px; overflow: hidden; }
 .hero-track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .hero-track::-webkit-scrollbar { display: none; }
-.hero-slide { position: relative; flex: 0 0 100%; height: 100%; scroll-snap-align: start; display: flex; align-items: flex-end; }
+.hero-slide { position: relative; flex: 0 0 100%; height: 100%; scroll-snap-align: start; display: flex; align-items: flex-end; overflow: hidden; }
 .hero-bg { position: absolute; inset: 0; background: var(--bg-2) var(--img, none) center 20% / cover no-repeat; transform: scale(1.04); }
 .hero-bg::after { content: ""; position: absolute; inset: 0;
   background: linear-gradient(0deg, var(--bg) 0%, rgba(10, 11, 15, .85) 22%, rgba(10, 11, 15, .25) 55%, rgba(10, 11, 15, .5) 90%, var(--bg) 100%),
@@ -303,7 +293,7 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 .btn-filter { width: 44px; height: 44px; border: 1px solid var(--border-2); background: var(--surface); color: var(--text); }
 .iconbtn .dot-badge[hidden] { display: none; }
 @media (min-width: 900px) {
-  .browse { position: sticky; top: calc(var(--top-safe) + var(--bar-h)); background: linear-gradient(180deg, var(--bg) 80%, transparent); padding-top: 14px; }
+  .browse { position: sticky; top: calc(var(--top-safe) + var(--topbar-h)); background: linear-gradient(180deg, var(--bg) 80%, transparent); padding-top: 14px; }
   .browse-bar { grid-template-columns: minmax(220px, 360px) auto auto; justify-content: start; }
   .browse-bar .searchfield { grid-column: auto; }
   .browse-bar .seg { width: auto; }
@@ -599,16 +589,15 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .ts-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent-grad); transition: width .8s var(--ease); }
 .ts-err { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--err); color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
 @media (max-width: 520px) {
-  .ts-bar { width: 32px; }
+  .ts-pill > .ts-bar { display: none; }  /* leaves room for the title */
   .ts-pill { padding: 0 9px; gap: 5px; }
-  .topbar:has(.topstatus:not(.is-empty)) .brand-name { display: none; }
 }
 
 /* ---------------------------------------------------------------- settings */
 .settings { max-width: 860px; }
-.settings-nav { position: sticky; top: calc(var(--top-safe) + var(--bar-h)); z-index: 10; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+.settings-nav { position: sticky; top: calc(var(--top-safe) + var(--topbar-h)); z-index: 10; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
   margin: 0 calc(-1 * var(--gutter)) 14px; padding: 8px var(--gutter) 12px; background: linear-gradient(180deg, var(--bg) 78%, transparent);
-  transition: top .28s var(--ease); overscroll-behavior-x: contain; }
+  overscroll-behavior-x: contain; }
 .settings-nav::-webkit-scrollbar { display: none; }
 .settings-nav a { flex: none; padding: 6px 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; font-weight: 650; color: var(--text-2); transition: background .2s, color .2s; }
 .settings-nav a.active { background: var(--text); color: var(--bg); border-color: transparent; }

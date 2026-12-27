@@ -1,6 +1,7 @@
 /* Mediathek → Plex — mobile-first, dark UI, no build step */
 :root {
   --bg: #0a0b0f;
+  --bg-rgb: 10, 11, 15;
   --bg-2: #101218;
   --bg-3: #161922;
   --surface: rgba(255, 255, 255, .045);
@@ -34,10 +35,12 @@
   color-scheme: dark;
 }
 @media (min-width: 768px) { :root { --gutter: max(32px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); --topbar-h: 68px; } }
+/* phone: same background as sim_broker, so the solid bar at the top reads as part of the page, not as a black band */
+@media (max-width: 899px) { :root { --bg: #10141b; --bg-rgb: 16, 20, 27; --bg-2: #1a2029; --bg-3: #28303c; } }
 @media (min-width: 1400px) { :root { --gutter: 56px; } }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: calc(var(--top-safe) + 48px + 60px); }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: calc(var(--top-safe) + 48px + 60px); }
 body {
   margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
   font: 15px/1.5 var(--font); font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased;
@@ -78,6 +81,8 @@ svg { width: 20px; height: 20px; flex: none; }
 /* phone, scrolled: page tools (filter button ...) appear on the right, the title stays */
 .topbar-tools { display: none; align-items: center; gap: 4px; margin-left: auto; }
 @media (max-width: 899px) {
+  .topbar .brand { font-size: 20px; font-weight: 700; }
+  .topbar .brand-mark { display: none; }
   .is-compact.has-tools .topstatus { display: none; }
   .is-compact .topbar-tools { display: flex; animation: tools-in .25s var(--ease) both; }
 }
@@ -151,8 +156,8 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 .hero-slide { position: relative; flex: 0 0 100%; height: 100%; scroll-snap-align: start; display: flex; align-items: flex-end; overflow: hidden; }
 .hero-bg { position: absolute; inset: 0; background: var(--bg-2) var(--img, none) center 20% / cover no-repeat; transform: scale(1.04); }
 .hero-bg::after { content: ""; position: absolute; inset: 0;
-  background: linear-gradient(0deg, var(--bg) 0%, rgba(10, 11, 15, .85) 22%, rgba(10, 11, 15, .25) 55%, rgba(10, 11, 15, .5) 90%, var(--bg) 100%),
-              linear-gradient(90deg, rgba(10, 11, 15, .85) 0%, rgba(10, 11, 15, .2) 60%, transparent 100%); }
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--bg-rgb), .85) 22%, rgba(var(--bg-rgb), .25) 55%, rgba(var(--bg-rgb), .5) 90%, var(--bg) 100%),
+              linear-gradient(90deg, rgba(var(--bg-rgb), .85) 0%, rgba(var(--bg-rgb), .2) 60%, transparent 100%); }
 .hero-content { position: relative; padding: 0 var(--gutter) 56px; max-width: 760px; animation: rise .7s var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
@@ -164,8 +169,10 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 .hero-dots button { width: 8px; height: 8px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .35); padding: 0; cursor: pointer; transition: width .3s var(--ease), background .3s; }
 .hero-dots button.active { width: 24px; background: var(--accent); }
 @media (max-width: 640px) {
-  .hero { height: calc(70svh - var(--topbar-h)); min-height: 420px; }
-  .hero-content { padding-bottom: 44px; }
+  /* a card with a gap below the header, like the cards in sim_broker: no hard edge between bar and picture */
+  .hero { height: calc(70svh - var(--topbar-h)); min-height: 420px; margin: 8px var(--gutter) 0; border-radius: 18px; }
+  .hero-bg::after { background: linear-gradient(0deg, rgba(var(--bg-rgb), .95) 0%, rgba(var(--bg-rgb), .8) 30%, rgba(var(--bg-rgb), .1) 70%, transparent 100%); }
+  .hero-content { padding: 0 16px 44px; }
   .hero-text { -webkit-line-clamp: 2; font-size: 14.5px; }
   .hero-dots { left: 0; right: 0; justify-content: center; bottom: 16px; }
 }
@@ -178,6 +185,7 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 /* ---------------------------------------------------------------- rows */
 .rows { position: relative; z-index: 2; margin-top: -24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; }
 .welcome + .rows { margin-top: 8px; }
+@media (max-width: 640px) { .hero + .rows { margin-top: 24px; } }
 .row { min-width: 0; }
 .row-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 var(--gutter); margin-bottom: 12px; }
 .row-head h2 { font-size: 19px; font-weight: 750; }
@@ -400,7 +408,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .dhero { position: relative; overflow: hidden; padding: 16px var(--gutter) 28px; }
 .dhero-bg { position: absolute; inset: 0; background: var(--bg-2) var(--img, none) center 25% / cover no-repeat; }
 .dhero-bg.no-image { background: radial-gradient(120% 90% at 10% 0%, hsl(var(--h) 55% 30% / .8), transparent 60%), var(--bg); }
-.dhero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg) 0%, rgba(10, 11, 15, .82) 45%, rgba(10, 11, 15, .5) 92%, var(--bg) 100%), linear-gradient(90deg, rgba(10, 11, 15, .9), rgba(10, 11, 15, .2)); }
+.dhero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--bg-rgb), .82) 45%, rgba(var(--bg-rgb), .5) 92%, var(--bg) 100%), linear-gradient(90deg, rgba(var(--bg-rgb), .9), rgba(var(--bg-rgb), .2)); }
 .dhero-inner { position: relative; display: grid; gap: 22px; max-width: 1200px; margin: 0 auto; }
 .back-btn { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 16px 0 10px;
   margin-bottom: -10px; border-radius: 999px; font-size: 14px; font-weight: 650; color: var(--text);

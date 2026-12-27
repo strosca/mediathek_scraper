@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0b0f">
+  <meta name="theme-color" content="#10141b" media="(max-width: 899px)">
+  <meta name="theme-color" content="#0a0b0f" media="(min-width: 900px)">
   <meta name="color-scheme" content="dark">
-  <!-- iOS: installable as a full-screen web app ("Zum Home-Bildschirm"). Status bar "black" (not translucent):
-       the page starts below it, nothing scrolls underneath. -->
+  <!-- iOS: installable as a full-screen web app ("Zum Home-Bildschirm"). No status-bar-style, as in
+       sim_broker: the solid header reaches up behind the status bar. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Mediathek">
   <meta name="format-detection" content="telephone=no">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <title>{% block title %}Mediathek{% endblock %} · Mediathek → Plex</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v=9">
+  <link rel="stylesheet" href="/static/app.css?v=10">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js?v=8" defer></script>
 </head>

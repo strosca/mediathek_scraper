@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings, tracks
-from .auth import hash_password, verify_password
+from .auth import client_host, hash_password, login_throttle, verify_password
 from .config import BASE_DIR
 
 log = logging.getLogger(__name__)
@@ -528,8 +528,8 @@ def set_password(request: Request, password: str = Form(""), password2: str = Fo
         flash(request, "Login deaktiviert")
     elif password != password2:
         flash(request, "Passwörter stimmen nicht überein", "error")
-    elif len(password) < 6:
-        flash(request, "Passwort muss mindestens 6 Zeichen haben", "error")
+    elif len(password) < 10:
+        flash(request, "Passwort muss mindestens 10 Zeichen haben", "error")
     else:
         settings.update({"auth_password_hash": hash_password(password)})
         request.session["auth"] = True
@@ -572,9 +572,15 @@ def login_page(request: Request, next: str = "/"):
 @router.post("/login")
 def login(request: Request, password: str = Form(""), next: str = Form("/")):
     stored = settings.get("auth_password_hash")
+    host = client_host(request)
+    if not login_throttle.acquire(host):
+        log.warning("Login gesperrt für %s: zu viele Fehlversuche", host)
+        return render(request, "login.html", {"next": next, "error": "Zu viele Fehlversuche – bitte in 15 Minuten "
+                                              "erneut versuchen"}, status=429)
     if stored and verify_password(password, stored):
+        login_throttle.reset(host)
         request.session["auth"] = True
-        return RedirectResponse(next if next.startswith("/") and not next.startswith("//") else "/", status_code=303)
+        return RedirectResponse(next if next.startswith("/") and not next.startswith(("//", "/\\")) else "/", status_code=303)
     time.sleep(1)
     return render(request, "login.html", {"next": next, "error": "Falsches Passwort"}, status=401)
 

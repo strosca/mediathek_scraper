@@ -18,11 +18,15 @@ class Config:
     port: int = 8765
     data_dir: Path = BASE_DIR / "data"
     log_level: str = "INFO"
-    # Only clients from these networks may connect. Empty list = no restriction.
+    # Home network: may connect without a password (unless one is set). Empty list = everyone counts as home network.
     allowed_networks: list[str] = field(
         default_factory=lambda: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12",
                                  "192.168.0.0/16", "fc00::/7", "fe80::/10"]
     )
+    # Clients from elsewhere may connect too, but only once a password is set. False = home network only.
+    remote_access: bool = True
+    # Reverse proxies whose X-Forwarded-For/-Proto headers are believed.
+    trusted_proxies: list[str] = field(default_factory=lambda: ["127.0.0.0/8", "::1/128"])
 
     @property
     def db_path(self) -> Path:
@@ -43,6 +47,8 @@ def load_config() -> Config:
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         cfg.allowed_networks = server.get("allowed_networks", cfg.allowed_networks)
+        cfg.remote_access = bool(server.get("remote_access", cfg.remote_access))
+        cfg.trusted_proxies = server.get("trusted_proxies", cfg.trusted_proxies)
         app = raw.get("app", {})
         if "data_dir" in app:
             d = Path(app["data_dir"])

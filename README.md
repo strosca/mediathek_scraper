@@ -114,15 +114,46 @@ Im Browser öffnen: `http://<server-ip>:8765` → **Einstellungen**:
 host = "0.0.0.0"
 port = 8765
 allowed_networks = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"]
+remote_access = true                             # false = nur Heimnetz
+trusted_proxies = ["127.0.0.0/8", "::1/128"]     # IP des Reverse-Proxys, falls auf einem anderen Rechner
 
 [app]
 data_dir = "/var/lib/mediathek-plex"
 log_level = "INFO"
 ```
 
-Anfragen von außerhalb `allowed_networks` werden mit 403 abgelehnt. Zusätzlich lässt sich unter
-Einstellungen → Zugang ein Passwort setzen (scrypt-Hash in der DB, Session-Cookie 30 Tage).
-Hinter einem Reverse-Proxy sieht die App nur dessen IP – dann den Proxy absichern.
+`allowed_networks` ist das Heimnetz: Dort ist ein Passwort optional. Anfragen von außerhalb werden mit 403 abgelehnt,
+solange unter Einstellungen → Zugang kein Passwort gesetzt ist (scrypt-Hash in der DB, Session-Cookie 30 Tage).
+Ist eines gesetzt, müssen sich alle anmelden, auch im Heimnetz. Nach 5 falschen Passwörtern ist eine Adresse
+15 Minuten gesperrt. `remote_access = false` beschränkt die App ganz auf das Heimnetz.
+
+### Zugriff von unterwegs
+
+Zuerst im Heimnetz unter **Einstellungen → Zugang** ein langes Passwort setzen. Danach einer der beiden Wege:
+
+**Tailscale (empfohlen)** – privates VPN, keine Portfreigabe, funktioniert auch bei DS-Lite/CGNAT:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+tailscale ip -4                              # Adresse des Servers im VPN
+```
+
+Tailscale auf dem iPhone installieren, mit demselben Konto anmelden und `http://<tailscale-ip>:8765` öffnen.
+
+**Eigene Domain mit HTTPS** – öffentlich erreichbar. Die Domain (oder DynDNS) muss auf den Anschluss zeigen, im Router
+die Ports 80 und 443 auf den Server weiterleiten. [Caddy](https://caddyserver.com/docs/install) holt das Zertifikat selbst:
+
+```
+# /etc/caddy/Caddyfile, danach: sudo systemctl reload caddy
+mediathek.example.de {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+Port 8765 nicht direkt im Router freigeben: Ohne HTTPS gehen Passwort und Cookie im Klartext durchs Internet.
+Andere Proxys müssen `X-Forwarded-For` und `X-Forwarded-Proto` setzen (Caddy tut das von sich aus), sonst hält die App
+Besucher von außen für das Heimnetz.
 
 ## Bedienung
 

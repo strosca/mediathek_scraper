@@ -3,7 +3,8 @@ import time
 from fastapi.testclient import TestClient
 
 from app import db, settings
-from app.auth import client_allowed, hash_password
+from app.auth import LoginThrottle, client_allowed, hash_password, login_throttle
+from app.config import config
 from app.main import app
 
 NOW = int(time.time())
@@ -97,6 +98,74 @@ def test_lan_only():
     assert client_allowed("192.168.1.20") and client_allowed("10.0.0.5") and client_allowed("127.0.0.1")
     assert client_allowed("::ffff:192.168.1.2")
     assert not client_allowed("8.8.8.8") and not client_allowed("2001:4860:4860::8888")
+
+
+def _client(ip, **headers):
+    return TestClient(app, client=(ip, 50000), headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+
+def test_remote_access_needs_password(clean_db, monkeypatch):
+    assert _client("192.168.1.20").get("/").status_code == 200
+    r = _client("8.8.8.8").get("/login")
+    assert r.status_code == 403 and "Passwort" in r.text
+    # an outsider must not be able to set the first password
+    assert _client("8.8.8.8").post("/settings/password", data={"password": "x" * 12, "password2": "x" * 12}
+                                   ).status_code == 403
+    assert not settings.get("auth_password_hash")
+
+    settings.update({"auth_password_hash": hash_password("geheim12345")})
+    c = _client("8.8.8.8")
+    assert c.get("/", follow_redirects=False).headers["location"].startswith("/login")
+    assert c.post("/login", data={"password": "geheim12345"}).status_code == 200
+    assert c.get("/settings").status_code == 200
+
+    monkeypatch.setattr(config, "remote_access", False)
+    assert c.get("/").status_code == 403
+    assert _client("192.168.1.20").get("/login").status_code == 200
+
+
+def test_reverse_proxy_does_not_hide_outsiders(clean_db):
+    ok = lambda ip, xff: _client(ip, x_forwarded_for=xff).get("/").status_code == 200  # noqa: E731
+    assert ok("127.0.0.1", "192.168.1.20") and ok("127.0.0.1", "127.0.0.1")
+    assert not ok("127.0.0.1", "8.8.8.8")
+    assert not ok("127.0.0.1", "192.168.1.20, 8.8.8.8")  # forged by the client, proxy appended the real address
+    assert not ok("127.0.0.1", "unknown") and not ok("127.0.0.1", "")
+    assert not ok("192.168.1.5", "192.168.1.20")  # proxy is not in trusted_proxies
+
+
+def test_session_cookie_is_secure_behind_https(clean_db):
+    settings.update({"auth_password_hash": hash_password("geheim12345")})
+
+    def cookie(ip, **headers):
+        r = _client(ip, **headers).post("/login", data={"password": "geheim12345"}, follow_redirects=False)
+        return r.headers["set-cookie"].lower()
+
+    assert "secure" in cookie("127.0.0.1", x_forwarded_for="8.8.8.8", x_forwarded_proto="https")
+    assert "secure" not in cookie("192.168.1.20")
+    assert "secure" not in cookie("192.168.1.20", x_forwarded_proto="https")
+
+
+def test_login_throttle(clean_db, monkeypatch):
+    monkeypatch.setattr("app.web.time.sleep", lambda s: None)
+    settings.update({"auth_password_hash": hash_password("geheim12345")})
+    try:
+        c = _client("8.8.4.4")
+        for _ in range(5):
+            assert c.post("/login", data={"password": "falsch"}).status_code == 401
+        assert c.post("/login", data={"password": "geheim12345"}).status_code == 429
+        assert _client("9.9.9.9").post("/login", data={"password": "geheim12345"}).status_code == 200
+    finally:
+        login_throttle.reset("8.8.4.4")
+    t = LoginThrottle(limit=1)
+    assert t.acquire("2001:db8::1") and not t.acquire("2001:db8::2")  # same /64
+    assert LoginThrottle(limit=1, window=0).acquire("1.1.1.1")
+
+
+def test_login_next_stays_on_site(clean_db):
+    settings.update({"auth_password_hash": hash_password("geheim12345")})
+    for bad in ("//evil.example", "/\\evil.example", "https://evil.example"):
+        r = _client("192.168.1.20").post("/login", data={"password": "geheim12345", "next": bad}, follow_redirects=False)
+        assert r.headers["location"] == "/"
 
 
 def test_status_bar_and_download_facts(clean_db):

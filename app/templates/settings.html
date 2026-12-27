@@ -261,10 +261,10 @@
 
   <section class="card-section" id="zugang">
     <h2>Zugang</h2>
-    <p class="muted small">Nur aus dem lokalen Netz erreichbar. Port und Datenordner stehen in <code>config.toml</code>. Optional zusätzlich mit Passwort.
+    <p class="muted small">Im Heimnetz ist das Passwort optional. Von außerhalb ist die App nur mit gesetztem Passwort erreichbar (Einrichtung: README, „Zugriff von unterwegs“). Port und Datenordner stehen in <code>config.toml</code>.
       Status: <b>{{ 'Login aktiv' if auth_enabled else 'kein Passwort' }}</b></p>
     <form method="post" action="/settings/password" class="field-row">
-      <div class="field"><label for="f-pw">Neues Passwort</label><input id="f-pw" type="password" name="password" autocomplete="new-password" placeholder="leer = Login aus"></div>
+      <div class="field"><label for="f-pw">Neues Passwort</label><input id="f-pw" type="password" name="password" autocomplete="new-password" placeholder="min. 10 Zeichen, leer = Login aus"></div>
       <div class="field"><label for="f-pw2">Wiederholen</label><input id="f-pw2" type="password" name="password2" autocomplete="new-password"></div>
       <div class="field field-end"><button class="btn btn-ghost">Passwort setzen</button></div>
     </form>

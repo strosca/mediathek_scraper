@@ -114,7 +114,8 @@ Im Browser öffnen: `http://<server-ip>:8765` → **Einstellungen**:
 host = "0.0.0.0"
 port = 8765
 allowed_networks = ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"]
-remote_access = true                             # false = nur Heimnetz
+allow_tailscale = true                           # Tailscale-Geräte wie Heimnetz behandeln
+remote_access = true                             # false = nur Heimnetz (und Tailscale)
 trusted_proxies = ["127.0.0.0/8", "::1/128"]     # IP des Reverse-Proxys, falls auf einem anderen Rechner
 
 [app]
@@ -122,16 +123,15 @@ data_dir = "/var/lib/mediathek-plex"
 log_level = "INFO"
 ```
 
-`allowed_networks` ist das Heimnetz: Dort ist ein Passwort optional. Anfragen von außerhalb werden mit 403 abgelehnt,
+`allowed_networks` ist das Heimnetz: Dort und über Tailscale ist ein Passwort optional. Andere Anfragen von außerhalb werden mit 403 abgelehnt,
 solange unter Einstellungen → Zugang kein Passwort gesetzt ist (scrypt-Hash in der DB, Session-Cookie 30 Tage).
 Ist eines gesetzt, müssen sich alle anmelden, auch im Heimnetz. Nach 5 falschen Passwörtern ist eine Adresse
-15 Minuten gesperrt. `remote_access = false` beschränkt die App ganz auf das Heimnetz.
+15 Minuten gesperrt. `remote_access = false` beschränkt die App auf Heimnetz und Tailscale,
+mit `allow_tailscale = false` zusätzlich ganz auf das Heimnetz.
 
 ### Zugriff von unterwegs
 
-Zuerst im Heimnetz unter **Einstellungen → Zugang** ein langes Passwort setzen. Danach einer der beiden Wege:
-
-**Tailscale (empfohlen)** – privates VPN, keine Portfreigabe, funktioniert auch bei DS-Lite/CGNAT:
+**Tailscale (empfohlen)** – privates VPN, kein Passwort und keine Portfreigabe nötig, funktioniert auch bei DS-Lite/CGNAT:
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh
@@ -141,7 +141,8 @@ tailscale ip -4                              # Adresse des Servers im VPN
 
 Tailscale auf dem iPhone installieren, mit demselben Konto anmelden und `http://<tailscale-ip>:8765` öffnen.
 
-**Eigene Domain mit HTTPS** – öffentlich erreichbar. Die Domain (oder DynDNS) muss auf den Anschluss zeigen, im Router
+**Eigene Domain mit HTTPS** – öffentlich erreichbar. Zuerst im Heimnetz unter **Einstellungen → Zugang** ein langes
+Passwort setzen. Die Domain (oder DynDNS) muss auf den Anschluss zeigen, im Router
 die Ports 80 und 443 auf den Server weiterleiten. [Caddy](https://caddyserver.com/docs/install) holt das Zertifikat selbst:
 
 ```

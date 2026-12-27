@@ -43,6 +43,7 @@ def _parse(networks: list[str]) -> list:
 
 _networks = _parse(config.allowed_networks)
 _proxies = _parse(config.trusted_proxies)
+_tailscale = ipaddress.ip_network("100.64.0.0/10")  # Tailscale's IPv6 range is part of fc00::/7
 
 
 def _ip(host: str | None):
@@ -85,6 +86,19 @@ def client_host(conn: HTTPConnection) -> str | None:
         if not _is_proxy(hop):
             return hop if _ip(hop) else None
     return hops[0]
+
+
+def via_tailscale(conn: HTTPConnection) -> bool:
+    """Direct connection inside the tailnet.
+
+    Providers use 100.64.0.0/10 for CGNAT as well, so the server's own address has to be from that range too:
+    connections forwarded by the router arrive at its LAN address instead.
+    """
+    if not config.allow_tailscale or "x-forwarded-for" in conn.headers:
+        return False
+    server = conn.scope.get("server")
+    ends = (_ip(conn.client.host if conn.client else None), _ip(server[0] if server else None))
+    return all(ip is not None and ip in _tailscale for ip in ends)
 
 
 def is_https(conn: HTTPConnection) -> bool:
@@ -146,7 +160,7 @@ class AccessMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         host = client_host(request)
         has_password = bool(settings.get("auth_password_hash"))
-        if not client_allowed(host):
+        if not client_allowed(host) and not via_tailscale(request):
             if not config.remote_access:
                 log.warning("Zugriff verweigert für %s", host)
                 return PlainTextResponse("Nur im lokalen Netz erreichbar", status_code=403)

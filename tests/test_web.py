@@ -124,6 +124,19 @@ def test_remote_access_needs_password(clean_db, monkeypatch):
     assert _client("192.168.1.20").get("/login").status_code == 200
 
 
+def test_tailscale_needs_no_password(clean_db, monkeypatch):
+    def status(ip, server, **headers):
+        c = TestClient(app, base_url=f"http://{server}:8765", client=(ip, 50000), headers=headers)
+        return c.get("/").status_code
+
+    assert status("100.101.1.2", "100.90.3.4") == 200
+    assert status("100.101.1.2", "192.168.1.10") == 403  # CGNAT neighbour through a forwarded port
+    assert status("8.8.8.8", "100.90.3.4") == 403
+    assert status("100.101.1.2", "100.90.3.4", **{"X-Forwarded-For": "8.8.8.8"}) == 403
+    monkeypatch.setattr(config, "allow_tailscale", False)
+    assert status("100.101.1.2", "100.90.3.4") == 403
+
+
 def test_reverse_proxy_does_not_hide_outsiders(clean_db):
     ok = lambda ip, xff: _client(ip, x_forwarded_for=xff).get("/").status_code == 200  # noqa: E731
     assert ok("127.0.0.1", "192.168.1.20") and ok("127.0.0.1", "127.0.0.1")

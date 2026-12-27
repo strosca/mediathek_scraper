@@ -23,6 +23,8 @@ class Config:
         default_factory=lambda: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12",
                                  "192.168.0.0/16", "fc00::/7", "fe80::/10"]
     )
+    # Devices in the own tailnet count as home network.
+    allow_tailscale: bool = True
     # Clients from elsewhere may connect too, but only once a password is set. False = home network only.
     remote_access: bool = True
     # Reverse proxies whose X-Forwarded-For/-Proto headers are believed.
@@ -47,6 +49,7 @@ def load_config() -> Config:
         cfg.host = server.get("host", cfg.host)
         cfg.port = int(server.get("port", cfg.port))
         cfg.allowed_networks = server.get("allowed_networks", cfg.allowed_networks)
+        cfg.allow_tailscale = bool(server.get("allow_tailscale", cfg.allow_tailscale))
         cfg.remote_access = bool(server.get("remote_access", cfg.remote_access))
         cfg.trusted_proxies = server.get("trusted_proxies", cfg.trusted_proxies)
         app = raw.get("app", {})

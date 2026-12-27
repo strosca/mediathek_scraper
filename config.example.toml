@@ -6,6 +6,8 @@ host = "0.0.0.0"
 port = 8765
 # Home network: no password needed unless one is set in the web UI. [] = everyone counts as home network (unsafe).
 allowed_networks = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10"]
+# Treat devices connected through Tailscale like the home network (no password needed).
+allow_tailscale = true
 # Allow clients from other networks once a password is set (Settings -> Access). false = home network only ("403").
 remote_access = true
 # Reverse proxies whose X-Forwarded-For/-Proto headers are trusted. Add the proxy's IP if it runs on another machine.

@@ -3,8 +3,8 @@
   "short_name": "Mediathek",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0b0f",
-  "theme_color": "#0a0b0f",
+  "background_color": "#10141b",
+  "theme_color": "#10141b",
   "icons": [
     {
       "src": "/static/icon-192.png",

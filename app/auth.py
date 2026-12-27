@@ -88,17 +88,13 @@ def client_host(conn: HTTPConnection) -> str | None:
     return hops[0]
 
 
-def via_tailscale(conn: HTTPConnection) -> bool:
-    """Direct connection inside the tailnet.
+def via_tailscale(host: str | None) -> bool:
+    """Tailnet address, whether opened directly, through a subnet route (LAN address) or "tailscale serve".
 
-    Providers use 100.64.0.0/10 for CGNAT as well, so the server's own address has to be from that range too:
-    connections forwarded by the router arrive at its LAN address instead.
+    Some providers use the same range for CGNAT, one more reason not to forward the port in the router.
     """
-    if not config.allow_tailscale or "x-forwarded-for" in conn.headers:
-        return False
-    server = conn.scope.get("server")
-    ends = (_ip(conn.client.host if conn.client else None), _ip(server[0] if server else None))
-    return all(ip is not None and ip in _tailscale for ip in ends)
+    ip = _ip(host)
+    return config.allow_tailscale and ip is not None and ip in _tailscale
 
 
 def is_https(conn: HTTPConnection) -> bool:
@@ -160,14 +156,16 @@ class AccessMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         host = client_host(request)
         has_password = bool(settings.get("auth_password_hash"))
-        if not client_allowed(host) and not via_tailscale(request):
+        if not client_allowed(host) and not via_tailscale(host):
             if not config.remote_access:
                 log.warning("Zugriff verweigert für %s", host)
                 return PlainTextResponse("Nur im lokalen Netz erreichbar", status_code=403)
             if not has_password:
                 log.warning("Zugriff verweigert für %s: kein Passwort gesetzt", host)
                 return PlainTextResponse("Zugriff von außerhalb erst möglich, wenn im Heimnetz unter "
-                                         "Einstellungen → Zugang ein Passwort gesetzt wurde", status_code=403)
+                                         "Einstellungen → Zugang ein Passwort gesetzt wurde.\n\n"
+                                         f"Erkannte Adresse: {host or 'unbekannt (Proxy nicht in trusted_proxies)'}",
+                                         status_code=403)
         path = request.url.path
         if has_password and not path.startswith(PUBLIC_PATHS):
             if not request.session.get("auth"):

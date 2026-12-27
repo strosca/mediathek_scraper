@@ -125,16 +125,20 @@ def test_remote_access_needs_password(clean_db, monkeypatch):
 
 
 def test_tailscale_needs_no_password(clean_db, monkeypatch):
-    def status(ip, server, **headers):
+    def status(ip, server="100.90.3.4", **headers):
         c = TestClient(app, base_url=f"http://{server}:8765", client=(ip, 50000), headers=headers)
         return c.get("/").status_code
 
-    assert status("100.101.1.2", "100.90.3.4") == 200
-    assert status("100.101.1.2", "192.168.1.10") == 403  # CGNAT neighbour through a forwarded port
-    assert status("8.8.8.8", "100.90.3.4") == 403
-    assert status("100.101.1.2", "100.90.3.4", **{"X-Forwarded-For": "8.8.8.8"}) == 403
+    assert status("100.101.1.2") == 200
+    assert status("100.101.1.2", "192.168.1.10") == 200  # LAN address through a subnet route
+    assert status("127.0.0.1", **{"X-Forwarded-For": "100.101.1.2"}) == 200  # tailscale serve
+    assert status("127.0.0.1", **{"X-Forwarded-For": "8.8.8.8"}) == 403  # tailscale funnel = public
+    assert status("127.0.0.1", **{"X-Forwarded-For": "100.101.1.2, 8.8.8.8"}) == 403  # forged
+    assert status("8.8.8.8") == 403
+    assert status("100.101.1.2", **{"X-Forwarded-For": "8.8.8.8"}) == 403
+    assert "8.8.8.8" in _client("8.8.8.8").get("/").text  # the message names the address
     monkeypatch.setattr(config, "allow_tailscale", False)
-    assert status("100.101.1.2", "100.90.3.4") == 403
+    assert status("100.101.1.2") == 403
 
 
 def test_reverse_proxy_does_not_hide_outsiders(clean_db):

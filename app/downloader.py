@@ -209,7 +209,9 @@ class DownloadManager:
         self._supervisor: threading.Thread | None = None
 
     def start(self) -> None:
-        db.execute("UPDATE downloads SET status='queued', progress=0 WHERE status='running'")
+        # interrupted by a restart: continue, without counting it as a failed attempt
+        db.execute("UPDATE downloads SET status='queued', progress=0, attempts=MAX(attempts-1, 0) "
+                   "WHERE status='running'")
         self._supervisor = threading.Thread(target=self._supervise, name="dl-supervisor", daemon=True)
         self._supervisor.start()
 
@@ -217,7 +219,7 @@ class DownloadManager:
         self._stop.set()
         with self._lock:
             for p in self._procs.values():
-                p.terminate()
+                p.kill()  # on SIGTERM ffmpeg would first finish the (discarded) file, which can take minutes
 
     def cancel(self, download_id: int) -> None:
         row = db.query_one("SELECT status FROM downloads WHERE id=?", (download_id,))
@@ -268,10 +270,14 @@ class DownloadManager:
             try:
                 self._run(job)
             except Cancelled:
+                if self._stop.is_set() and job not in self._cancel:
+                    return  # shutdown, not cancelled by the user: stays 'running', start() queues it again
                 db.execute("UPDATE downloads SET status='cancelled', finished_at=? WHERE id=?",
                            (int(time.time()), job))
                 log.info("Download %d abgebrochen", job)
             except Exception as e:  # noqa: BLE001 - report every failure in the UI
+                if self._stop.is_set():
+                    return
                 log.exception("Download %d fehlgeschlagen", job)
                 self._failed(job, str(e)[:500] or e.__class__.__name__)
             finally:

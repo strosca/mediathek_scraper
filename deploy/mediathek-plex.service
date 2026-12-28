@@ -15,6 +15,9 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/mediathek-plex/.venv/bin/python -m app
 Restart=on-failure
 RestartSec=5
+# stop quickly: the app ends its own ffmpeg processes and continues interrupted downloads after the start
+KillMode=mixed
+TimeoutStopSec=15
 # new files/folders: rw for the group, so Plex (same group) can read/manage them
 UMask=0002
 NoNewPrivileges=true

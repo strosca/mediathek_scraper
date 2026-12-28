@@ -229,6 +229,9 @@ cd mediathek-plex && git pull
 sudo ./deploy/update.sh        # macht vorher ein DB-Backup, kopiert, installiert Abhängigkeiten, startet neu
 ```
 
+Das geht auch, während Downloads laufen: Die Warteschlange bleibt erhalten, unterbrochene Downloads laufen nach dem
+Neustart weiter (HLS-Streams beginnen von vorn).
+
 ## Backup und Wiederherstellung
 
 Alles Wichtige steckt in einer Datei: `/var/lib/mediathek-plex/mediathek.db` (Settings, API-Keys, Katalog, Zuordnungen,

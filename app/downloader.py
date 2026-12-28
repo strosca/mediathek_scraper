@@ -155,6 +155,8 @@ def enqueue_media(media_id: int, origin: str = "manual") -> int:
     from .catalog import group_ids
     m = db.query_one("SELECT id, tmdb_type, tmdb_id FROM media WHERE id=?", (media_id,))
     ids = group_ids(m) if m else [media_id]
+    if origin == "manual":  # wanted again after it was deleted
+        db.execute(f"UPDATE media SET deleted_at=NULL WHERE deleted_at > 0 AND id IN ({','.join('?' * len(ids))})", ids)
     n = 0
     for it in db.query(f"SELECT id FROM items WHERE media_id IN ({','.join('?' * len(ids))}) AND available=1 "
                        "ORDER BY season, episode, air_ts", ids):
@@ -376,7 +378,8 @@ class DownloadManager:
         with db.tx() as conn:
             conn.execute("UPDATE downloads SET status='done', progress=1, finished_at=?, error=? WHERE id=?",
                          (now, note, job))
-            conn.execute("UPDATE items SET downloaded_path=?, downloaded_at=?, autodl_skip=0 WHERE id=?",
+            conn.execute("UPDATE items SET downloaded_path=?, downloaded_at=?, autodl_skip=0, deleted_at=NULL "
+                         "WHERE id=?",
                          (str(final), now, item_id))
         from .importer import refresh_expiry_aggregate
         refresh_expiry_aggregate()

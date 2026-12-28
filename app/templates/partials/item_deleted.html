@@ -1,0 +1,8 @@
+{#- answer after deleting one film/episode: the refreshed list or button, plus the toast -#}
+{% if in_list %}
+{% include "partials/download_list.html" %}
+{% else %}
+{% include "partials/item_button.html" %}
+{% with oob = true %}{% include "partials/title_actions.html" %}{% endwith %}
+{% endif %}
+<div hx-swap-oob="beforeend:#toasts"><div class="toast toast-{{ toast.kind }}">{{ toast.msg }}</div></div>

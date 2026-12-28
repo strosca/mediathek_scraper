@@ -215,10 +215,10 @@ def store(media: dict[str, dict]) -> dict:
         # whatever was not seen in this run is no longer available
         conn.execute("UPDATE items SET available=0 WHERE last_seen < ?", (now,))
         conn.execute("UPDATE media SET available=0 WHERE last_seen < ?", (now,))
-        # prune long-gone entries that were never downloaded
+        # prune long-gone entries that were never downloaded (deleted ones stay known, so a rerun is not auto-downloaded)
         cutoff = now - PRUNE_AFTER_DAYS * 86400
         conn.execute("DELETE FROM items WHERE available=0 AND last_seen < ? AND downloaded_path IS NULL "
-                     "AND id NOT IN (SELECT item_id FROM downloads)", (cutoff,))
+                     "AND deleted_at IS NULL AND id NOT IN (SELECT item_id FROM downloads)", (cutoff,))
         conn.execute("DELETE FROM media WHERE id NOT IN (SELECT DISTINCT media_id FROM items)")
     refresh_expiry_aggregate()
     return dict(stats)

@@ -50,7 +50,7 @@
     <div class="card-title">{{ display_title(m) }}</div>
     <div class="card-meta">
       {%- if display_year(m) %}<span>{{ display_year(m) }}</span>{% endif -%}
-      {%- if series %}<span>{{ m.n_items }} {{ 'Folge' if m.n_items == 1 else 'Folgen' }}</span>{% endif -%}
+      {%- if series %}{% set n = m.n_items or m.n_downloaded %}<span>{{ n }} {{ 'Folge' if n == 1 else 'Folgen' }}</span>{% endif -%}
       {%- if m.imdb_rating %}<span class="m-imdb">★ {{ '%.1f'|format(m.imdb_rating) }}</span>{% endif -%}
       {%- if m.rt_score is not none %}<span class="m-rt">{{ m.rt_score }}%</span>{% endif -%}
       {%- if m.score is none %}<span class="m-unrated">nicht bewertet</span>{% endif -%}

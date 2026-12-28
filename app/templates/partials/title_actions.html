@@ -1,0 +1,23 @@
+{#- buttons in the head of the detail page; oob: refreshed after an episode was deleted -#}
+{% set series = m.kind == 'serie' or m.tmdb_type == 'tv' %}
+{% set all_done = m.n_downloaded and m.n_downloaded >= m.n_items %}
+<div class="dactions" id="dactions"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if all_done %}
+    <span class="btn btn-success is-done"><svg><use href="#i-check"/></svg>In Plex</span>
+  {% elif m.n_active %}
+    <a class="btn btn-glass" href="/downloads"><i class="spinner"></i>Wird geladen …</a>
+  {% elif main_item and main_item.available %}
+    <button class="btn btn-primary btn-lg" hx-post="/title/{{ m.id }}/download" hx-target="#toasts" hx-swap="beforeend"
+            hx-on::after-request="if(event.detail.successful){this.outerHTML='<a class=\'btn btn-glass\' href=\'/downloads\'><i class=\'spinner\'></i>In der Warteschlange</a>'}">
+      <svg><use href="#i-download"/></svg>{{ 'Alle Folgen herunterladen' if series and m.n_items > 1 else 'Herunterladen' }}
+    </button>
+  {% else %}
+    <span class="btn btn-ghost is-disabled">Nicht mehr verfügbar</span>
+  {% endif %}
+  {% if main_item and main_item.website %}
+    <a class="btn btn-ghost" href="{{ main_item.website }}" target="_blank" rel="noopener"><svg><use href="#i-external"/></svg>Mediathek</a>
+  {% endif %}
+  {% if m.n_downloaded %}
+    <button type="button" class="btn btn-ghost btn-delete" hx-get="/title/{{ m.id }}/delete" hx-target="#dialog-body"><svg><use href="#i-trash"/></svg>{{ 'Serie löschen' if series else 'Löschen' }}</button>
+  {% endif %}
+</div>

@@ -99,6 +99,7 @@ def _where(f: dict) -> tuple[list[str], dict]:
         p["now"] = int(time.time())
     plex = f.get("plex")
     if plex == "yes":
+        w.remove("m.available=1")  # what is on the disk stays listed after it left the Mediathek
         w.append("EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND i.downloaded_path IS NOT NULL)")
     elif plex == "no":
         w.append("NOT EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND i.downloaded_path IS NOT NULL)")
@@ -145,6 +146,10 @@ def _cached(key: str, ttl: float, fn):
     val = fn()
     _cache[key] = (time.time(), val)
     return val
+
+
+def forget(key: str) -> None:
+    _cache.pop(key, None)
 
 
 def genres() -> list[tuple[str, int]]:

@@ -218,6 +218,19 @@
     });
     t._state = null;
   });
+  // confirmation dialog: open once its content is loaded, close after the action, on "Abbrechen" or a tap outside.
+  // It lives outside the polled blocks, so a list refresh cannot remove it while it is open.
+  const dialog = $("#dialog");
+  document.addEventListener("htmx:afterSwap", (e) => {
+    if (e.detail.target.id === "dialog-body" && !dialog.open) dialog.showModal();
+  });
+  dialog?.addEventListener("click", (e) => { if (e.target === dialog || e.target.closest("[data-dialog-close]")) dialog.close(); });
+  document.addEventListener("htmx:afterRequest", (e) => {
+    if (dialog?.contains(e.detail.elt)) dialog.close();
+  });
+  document.addEventListener("htmx:sendError", (e) => {
+    if (dialog?.contains(e.detail.elt)) $("#toasts")?.insertAdjacentHTML("beforeend", '<div class="toast toast-error">Server nicht erreichbar</div>');
+  });
   document.addEventListener("htmx:responseError", () => {
     const box = $("#toasts");
     if (box) box.insertAdjacentHTML("beforeend", '<div class="toast toast-error">Aktion fehlgeschlagen</div>');

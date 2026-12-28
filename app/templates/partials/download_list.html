@@ -58,6 +58,8 @@
           <a class="dl-link" href="/title/{{ d.media_id }}">Zum Titel <svg><use href="#i-chevron"/></svg></a>
           {%- if d.status == 'failed' %}
           <button class="btn btn-ghost btn-sm" hx-post="/downloads/{{ d.id }}/remove" hx-target="#dl-list"><svg><use href="#i-x"/></svg>Aus der Liste entfernen</button>
+          {%- elif d.status == 'done' and d.downloaded_path %}
+          <button type="button" class="btn btn-ghost btn-sm btn-delete" hx-get="/item/{{ d.item_id }}/delete?view=downloads" hx-target="#dialog-body"><svg><use href="#i-trash"/></svg>Löschen</button>
           {%- endif %}
         </div>
       </div>

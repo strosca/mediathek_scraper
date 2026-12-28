@@ -1,0 +1,16 @@
+{#- content of the confirmation dialog (see #dialog in base.html) -#}
+{% if not info.files %}
+<h3 id="dialog-title">Nichts zu löschen</h3>
+<p>Von „{{ name }}“ liegt keine Datei mehr auf der Platte.</p>
+<div class="dialog-actions"><button type="button" class="btn btn-ghost" data-dialog-close>Schließen</button></div>
+{% else %}
+<h3 id="dialog-title">{{ heading }}</h3>
+<p class="dialog-name">{{ name }}</p>
+<p>{{ 'Die Datei wird' if info.files == 1 else info.files ~ ' Dateien werden' }} endgültig von der Platte entfernt{% if info.bytes %} ({{ info.bytes|size }}){% endif %}.</p>
+{% if info.active %}<p>Laufende und wartende Downloads dieses Titels werden abgebrochen.</p>{% endif %}
+{% if info.gone %}<p class="warn">{% if info.files == 1 %}Nicht mehr in der Mediathek verfügbar und kann nicht erneut geladen werden.{% else %}{{ info.gone }} davon {{ 'ist' if info.gone == 1 else 'sind' }} nicht mehr in der Mediathek verfügbar und {{ 'kann' if info.gone == 1 else 'können' }} nicht erneut geladen werden.{% endif %}</p>{% endif %}
+<form class="dialog-actions" hx-post="{{ action }}" hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+  <button type="button" class="btn btn-ghost" data-dialog-close autofocus>Abbrechen</button>
+  <button type="submit" class="btn btn-danger"><svg><use href="#i-trash"/></svg>Löschen</button>
+</form>
+{% endif %}

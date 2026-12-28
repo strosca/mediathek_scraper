@@ -33,8 +33,9 @@ def rule_sql(cfg: dict) -> tuple[str, list]:
 
 
 # an item that was never queued and is not on disk yet
-# (items that failed repeatedly are left out for good, see downloader._failed)
+# (items that failed repeatedly are left out for good, see downloader._failed; so is what the user deleted)
 PENDING_ITEM = ("i.available=1 AND i.downloaded_path IS NULL AND i.autodl_skip=0 "
+                "AND i.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM media x WHERE x.id=i.media_id AND x.deleted_at > 0) "
                 "AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.item_id=i.id)")
 PENDING_MEDIA = f"EXISTS (SELECT 1 FROM items i WHERE i.media_id=m.id AND {PENDING_ITEM})"
 

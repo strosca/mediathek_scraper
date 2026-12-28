@@ -38,6 +38,7 @@ FastAPI (uvicorn, ein Prozess)
 | `app/matcher.py`, `app/apis.py` | TMDB/OMDb mit Cache und Tageslimit, Score-Berechnung, manuelle Korrektur |
 | `app/expiry.py` | Ablaufdaten von den Sender-Seiten/APIs |
 | `app/downloader.py`, `app/naming.py`, `app/subtitles.py` | Queue, HTTP/ffmpeg, Plex-Namen, TTML/VTT → SRT |
+| `app/deletion.py` | Geladene Filme, Serien und Folgen von der Platte löschen |
 | `app/plex.py` | Partieller Bibliotheks-Scan nach dem Download |
 | `app/autodl.py` | Regeln für automatische Downloads |
 | `app/web.py`, `app/templates`, `app/static` | Oberfläche |
@@ -170,6 +171,11 @@ Besucher von außen für das Heimnetz.
 - **Downloads**: oben die Bibliothek (Filme, Serien/Folgen, Dokus, belegter Platz, freier Platz der Platte), darunter
   laufend, Warteschlange, Fehler (erneut versuchen; HTTP-Downloads werden fortgesetzt) und Verlauf. Jede Kachel zeigt
   „Auto“ oder „Manuell“ und lässt sich filtern; Details, Fehlermeldung und Pfad erscheinen beim Aufklappen.
+- **Löschen**: Geladene Filme, Dokus und ganze Serien auf der Detailseite, einzelne Folgen über den Papierkorb neben
+  der Folge oder im Download-Verlauf (Eintrag aufklappen). Nach der Bestätigung verschwinden Video und Untertitel von
+  der Platte, leere Ordner werden entfernt und Plex neu eingelesen. Gelöschtes holt der Auto-Download nicht wieder (nach
+  dem Löschen einer ganzen Serie auch keine neuen Folgen); von Hand lässt es sich erneut laden, solange es in der
+  Mediathek steht. Der Filter „In Plex“ zeigt auch Titel, die dort schon abgelaufen sind.
 - **Auto-Download** (Einstellungen): läuft einmal täglich zur eingestellten Uhrzeit (Standard 06:00; war der Server
   aus, wird der Lauf beim Start nachgeholt). Für Filme/Dokus/Serien ab IMDb-Wert X und/oder RT-Wert Y, mit
   Mindeststimmen und maximaler Anzahl Titel pro Tag. Jeder Titel wird nur einmal eingereiht. Bei Serien werden alle

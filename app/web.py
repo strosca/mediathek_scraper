@@ -13,7 +13,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import apis, autodl, catalog, db, downloader, imdb, jobs, matcher, plex, settings, tracks
+from . import apis, autodl, catalog, db, deletion, downloader, imdb, jobs, matcher, plex, settings, tracks
 from .auth import client_host, hash_password, login_throttle, verify_password
 from .config import BASE_DIR
 
@@ -208,6 +208,86 @@ def download_item(request: Request, item_id: int):
     return back(request)
 
 
+# ------------------------------------------------------------------------------- delete from disk
+# GET returns the confirmation dialog, POST deletes. POST needs the HTMX header: browsers do not let other
+# websites send it, so no foreign page can delete files through a device in the home network.
+def _item_name(it, m) -> str:
+    if not catalog.is_series(m):
+        return _title(m)
+    s, e = downloader._effective_ep(it)
+    num = f"S{s:02d}E{e:02d} " if s is not None and e is not None else ""
+    return f"{_title(m)} – {num}{it['ep_title'] or it['title']}"
+
+
+def _delete_toast(res: dict, name: str) -> dict:
+    if res["errors"]:
+        n = len(res["errors"])
+        return {"msg": f"{n} {'Datei' if n == 1 else 'Dateien'} von „{name}“ nicht gelöscht: {res['errors'][0]}",
+                "kind": "error"}
+    if not res["files"]:
+        return {"msg": f"Von „{name}“ war nichts mehr zu löschen", "kind": "warn"}
+    freed = f" · {_size(res['bytes'])} frei geworden" if res["bytes"] else ""
+    return {"msg": f"„{name}“ gelöscht{freed}", "kind": "ok"}
+
+
+def _item_and_media(item_id: int):
+    it = db.query_one("SELECT * FROM items WHERE id=?", (item_id,))
+    return it, catalog.media(it["media_id"]) if it else None
+
+
+@router.get("/title/{media_id}/delete", response_class=HTMLResponse)
+def delete_title_dialog(request: Request, media_id: int):
+    m = catalog.media(media_id)
+    if not m:
+        return Response(status_code=404)
+    ids = catalog.group_ids(m)
+    return render(request, "partials/delete_dialog.html", {
+        "heading": "Serie löschen?" if catalog.is_series(m) else "Doku löschen?" if m["kind"] == "doku" else "Film löschen?",
+        "name": _title(m), "info": deletion.preview(deletion.title_items(ids), ids),
+        "action": f"/title/{media_id}/delete", "target": "#dialog-body"})
+
+
+@router.post("/title/{media_id}/delete")
+def delete_title(request: Request, media_id: int):
+    if not is_htmx(request):
+        return Response(status_code=403)
+    m = catalog.media(media_id)
+    if not m:
+        return Response(status_code=404)
+    toast = _delete_toast(deletion.delete_title(catalog.group_ids(m)), _title(m))
+    flash(request, toast["msg"], toast["kind"])
+    return Response(headers={"HX-Refresh": "true"})
+
+
+@router.get("/item/{item_id}/delete", response_class=HTMLResponse)
+def delete_item_dialog(request: Request, item_id: int, view: str = "title"):
+    it, m = _item_and_media(item_id)
+    if not m:
+        return Response(status_code=404)
+    in_list = view == "downloads"
+    return render(request, "partials/delete_dialog.html", {
+        "heading": "Folge löschen?" if catalog.is_series(m) else "Doku löschen?" if m["kind"] == "doku" else "Film löschen?",
+        "name": _item_name(it, m), "info": deletion.preview([item_id]),
+        "action": f"/item/{item_id}/delete" + ("?view=downloads" if in_list else ""),
+        "target": "#dl-list" if in_list else f"#item-{item_id}"})
+
+
+@router.post("/item/{item_id}/delete", response_class=HTMLResponse)
+def delete_item(request: Request, item_id: int, view: str = "title"):
+    if not is_htmx(request):
+        return Response(status_code=403)
+    it, m = _item_and_media(item_id)
+    if not m:
+        return Response(status_code=404)
+    toast = _delete_toast(deletion.delete_items([item_id]), _item_name(it, m))
+    if view == "downloads":
+        return render(request, "partials/item_deleted.html", {**_downloads_ctx(), "toast": toast, "in_list": True})
+    items = catalog.items_for(catalog.group_ids(m))
+    return render(request, "partials/item_deleted.html", {
+        "toast": toast, "m": catalog.media(m["id"]), "main_item": items[0],
+        "it": next(i for i in items if i["id"] == item_id)})
+
+
 @router.get("/downloads", response_class=HTMLResponse)
 def downloads_page(request: Request):
     return render(request, "downloads.html", _downloads_ctx())
@@ -241,7 +321,7 @@ def _download_info(r) -> dict:
 def _downloads_ctx():
     rows = db.query(
         "SELECT d.*, i.title AS item_title, i.ep_title, i.season, i.episode, i.tmdb_season, i.tmdb_episode, "
-        "i.duration AS item_duration, i.autodl_skip, "
+        "i.duration AS item_duration, i.autodl_skip, i.downloaded_path, "
         "m.id AS media_id, m.kind, m.tmdb_type, COALESCE(m.tmdb_title, m.title) AS media_title, m.poster_path "
         "FROM downloads d JOIN items i ON i.id=d.item_id JOIN media m ON m.id=i.media_id "
         "ORDER BY CASE d.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END, "

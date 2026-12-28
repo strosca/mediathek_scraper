@@ -16,9 +16,9 @@
   <title>{% block title %}Mediathek{% endblock %} · Mediathek → Plex</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/app.css?v=10">
+  <link rel="stylesheet" href="/static/app.css?v=11">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js?v=8" defer></script>
+  <script src="/static/app.js?v=9" defer></script>
 </head>
 <body class="{% block body_class %}{% endblock %}{% if self.topbar_tools()|trim %} has-tools{% endif %}" hx-headers='{"X-Requested-With": "htmx"}'>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -30,6 +30,7 @@
     <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></g></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 10.5v5.5M13.7 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/></g></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -84,6 +85,9 @@
     {% if active_downloads %}<span class="dot-badge">{{ active_downloads }}</span>{% endif %}</a>
   <a href="/settings" class="{{ 'active' if path.startswith('/settings') }}"><svg><use href="#i-settings"/></svg><span>Settings</span></a>
 </nav>
+
+{#- confirmation dialog: opened by app.js as soon as HTMX has loaded its content -#}
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
 
 <div id="toasts" class="toasts" aria-live="polite">
   {% if flash %}<div class="toast toast-{{ flash.kind }}">{{ flash.msg }}</div>{% endif %}

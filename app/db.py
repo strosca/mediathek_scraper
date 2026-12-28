@@ -244,6 +244,8 @@ MIGRATIONS = [
     ("items", "sub_langs", "TEXT"),                     # subtitle files next to it ("de,en")
     ("items", "tracks_checked_at", "INTEGER"),
     ("items", "autodl_skip", "INTEGER NOT NULL DEFAULT 0"),  # failed repeatedly: never queued automatically again
+    ("items", "deleted_at", "INTEGER"),                 # deleted by the user (app.deletion): not queued automatically
+    ("media", "deleted_at", "INTEGER"),                 # whole title deleted: neither are its new episodes
 ]
 
 

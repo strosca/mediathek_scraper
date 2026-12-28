@@ -137,6 +137,8 @@ main { padding-top: calc(var(--topbar-h) + var(--top-safe)); }
 .btn-ghost { background: var(--surface); border-color: var(--border-2); color: var(--text); }
 @media (hover: hover) { .btn-ghost:hover { background: var(--surface-2); } }
 .btn-success { background: rgba(61, 220, 151, .14); color: var(--ok); border-color: rgba(61, 220, 151, .3); }
+.btn-danger { background: var(--err); color: #2a0509; }
+.btn-delete { color: #ff8b96; }
 .btn-lg { height: 50px; padding: 0 24px; font-size: 15.5px; }
 .btn-sm { height: 34px; padding: 0 12px; font-size: 13px; }
 .btn.is-done, .btn.is-disabled { cursor: default; }
@@ -487,6 +489,8 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .ep-dl { background: var(--surface-2); color: var(--text); }
 @media (hover: hover) { .ep-dl:hover { background: var(--accent); color: var(--accent-ink); } }
 .ep-dl.failed { color: var(--err); }
+.ep-action { display: flex; align-items: center; gap: 4px; }
+@media (hover: hover) { .ep-del:hover { color: var(--err); } }
 .ep-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 0 10px; height: 34px; border-radius: 999px; }
 .ep-state.done { color: var(--ok); background: rgba(61, 220, 151, .1); }
 .ep-state.busy { color: var(--accent); background: rgba(255, 178, 36, .1); }
@@ -692,6 +696,16 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .job-run.is-done { color: var(--ok); background: rgba(61, 220, 151, .12); }
 .job-run[disabled] { opacity: .35; }
 .ico-inline { width: 15px; height: 15px; vertical-align: -3px; color: var(--text-3); }
+
+/* ---------------------------------------------------------------- confirmation dialog */
+.dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--border-2); border-radius: var(--radius-lg); background: var(--bg-3); color: var(--text); box-shadow: var(--shadow-lg); }
+.dialog::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.dialog[open] { animation: toast-in .25s var(--ease) both; }
+.dialog h3 { font-size: 20px; }
+.dialog p { margin: 10px 0 0; color: var(--text-2); font-size: 14.5px; overflow-wrap: anywhere; }
+.dialog .dialog-name { color: var(--text); font-weight: 650; }
+.dialog-actions { display: flex; gap: 10px; margin-top: 20px; }
+.dialog-actions .btn { flex: 1; }
 
 /* ---------------------------------------------------------------- toasts */
 .toasts { position: fixed; z-index: 100; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + var(--safe-b) + 14px); display: grid; gap: 8px; width: min(92vw, 440px); pointer-events: none; }

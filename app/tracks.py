@@ -467,6 +467,9 @@ def enrich(item_id: int, video: Path, on_proc: Callable | None = None) -> dict:
             out = tmp_dir / f"tracks-{item_id}.mp4.part"
             log.info("Englische Tonspur für %s aus %s", video.name, src["why"])
             if mux_audio(video, src, "en", out, info, on_proc):
+                if not video.exists():  # deleted in the meantime: do not bring it back
+                    out.unlink(missing_ok=True)
+                    return res
                 _move_into_place(out, video)
                 res["audio"].append("en")
                 res["added"].append("Ton EN")
@@ -477,7 +480,7 @@ def enrich(item_id: int, video: Path, on_proc: Callable | None = None) -> dict:
         if not path.exists():
             found = find_subtitle(item_id, lang, orig)
             srt = fetch_subtitle(found) if found else None
-            if srt:
+            if srt and video.exists():
                 staging = Path(settings.get("temp_dir")) / f"tracks-{item_id}.{lang}.srt.part"
                 staging.parent.mkdir(parents=True, exist_ok=True)
                 staging.write_text(srt, encoding="utf-8")

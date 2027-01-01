@@ -10,11 +10,17 @@ from difflib import SequenceMatcher
 from . import apis, db, imdb, settings
 from .apis import ApiError, QuotaExceeded
 from .classify import ORIG_TITLE_RE, norm
-from .plausible import Wanted, cand_year, objection, same_title, split_title, telling, title_match
+from .plausible import SAME, Wanted, cand_year, objection, runtime_gap, same_title, split_title, telling, title_match
 
 log = logging.getLogger(__name__)
 
 ACCEPT = {"film": 0.80, "doku": 0.88, "serie": 0.86}
+ACCEPT_DOKU_MOVIE = 0.84  # a part of the title and the running time agree, the year is unknown
+# 3sat: "Safari - Dokumentarfilm von Ulrich Seidl, Österreich 2016", WDR: "Zero | Thriller"
+CREDIT_RE = re.compile(r"\s[-–]\s(?:Dokumentarfilm|Film|Spielfilm|Dokumentation|Doku)\s+von\s.*$|"
+                       # "Zweibettzimmer - Komödie frei nach dem Roman ...", "Das kleine Gespenst - Nach dem gleichnamigen Kinderbuch"
+                       r"\s[-–]\s(?:\w+\s)?(?:frei\s)?nach\s.*(?:roman|buch|märchen|vorlage|figuren|motiv|idee).*$|"
+                       r"\s\|\s(?:\w*film|\w*komödie|\w*drama|\w*thriller|\w*krimi|doku\w*)\b.*$", re.I)
 RETRY_UNMATCHED_DAYS = 30
 # Bump when the rules above or in app.plausible change: automatic matches made with older rules are checked again.
 MATCHER_VERSION = 1
@@ -32,7 +38,7 @@ def title_variants(title: str, orig: str | None) -> list[str]:
 
 
 def score_candidate(cand: dict, kind: str, w: Wanted) -> float:
-    sim, _ = title_match(w, cand, kind == "tv")
+    sim, how, common = title_match(w, cand, kind == "tv")
     year, cyear = w.year, cand_year(cand)
     if kind == "tv":
         year_score = 0.6 if not year or not cyear else (1.0 if cyear <= year else 0.3)
@@ -44,9 +50,11 @@ def score_candidate(cand: dict, kind: str, w: Wanted) -> float:
     pop = min(float(cand.get("popularity") or 0), 30) / 30
     votes = min(int(cand.get("vote_count") or 0), 200) / 200
     s = sim * 0.72 + year_score * 0.2 + pop * 0.04 + votes * 0.04
+    if kind == "tv" and how == "full" and common >= 2:
+        s += 0.04  # "Die Toten vom Bodensee": hardly known to TMDB, but nothing else has that name
     if w.minutes and cand.get("_runtime"):
-        diff = abs(cand["_runtime"] - w.minutes)
-        s += 0.05 if diff <= 8 else -0.05 if diff > 25 else 0
+        gap = runtime_gap(cand["_runtime"], w.minutes)
+        s += 0.05 if gap <= 8 else -0.05 if gap > 25 else 0
     return s
 
 
@@ -62,7 +70,7 @@ def best_match(kind: str, w: Wanted, check: bool = True) -> tuple[dict | None, f
             results = apis.tmdb_search(kind, q, year)
             for r in results[:8]:
                 seen.setdefault(r["id"], r)
-            found = any(same_title(c, q) == 1.0 for r in results[:3]
+            found = any(same_title(c, q) >= SAME for r in results[:3]
                         for c in (r.get("title") or r.get("name"), r.get("original_title") or r.get("original_name")) if c)
             if found:
                 break
@@ -77,7 +85,8 @@ def best_match(kind: str, w: Wanted, check: bool = True) -> tuple[dict | None, f
         ranked = [c for c in ranked if objection(w, c, tv) is None]
     if not ranked:
         return None, 0.0
-    best = max(ranked, key=lambda c: score_candidate(c, kind, w))
+    # the same title beats a more popular film that only contains it ("Alle Zeit der Welt" / "Spy Kids - Alle Zeit …")
+    best = max(ranked, key=lambda c: score_candidate(c, kind, w) + 0.06 * (title_match(w, c, tv)[1] == "full"))
     return best, score_candidate(best, kind, w)
 
 
@@ -162,17 +171,24 @@ def _list_kind(m) -> str:
 def _wanted(m) -> list[tuple[str, Wanted]]:
     """What to look for, in this order: (movie | tv, known facts)."""
     kind = _list_kind(m)
-    items = db.query("SELECT duration, title, ep_title, air_ts FROM items WHERE media_id=? ORDER BY available DESC",
+    items = db.query("SELECT duration, title, ep_title FROM items WHERE media_id=? ORDER BY available DESC",
                      (m["id"],))
     item = items[0] if items else None
     minutes = round(item["duration"] / 60) if item and item["duration"] else None
-    aired = min((i["air_ts"] for i in items if i["air_ts"]), default=None)
+    # the latest broadcast: the film list also files older programmes with the same title under one entry
+    aired = m["latest_ts"]
     # not media.original_title: after a match it holds TMDB's title and would confirm a wrong match forever
     orig = ORIG_TITLE_RE.search(m["mv_description"] or "")
     orig = orig.group(1).strip() if orig else (m["original_title"] if not m["tmdb_id"] else None)
-    facts = {"year": m["year"], "aired": aired, "doku": kind == "doku" or bool(m["is_doku"])}
-    movie = Wanted(m["title"], orig, minutes=minutes, **facts)
-    show = Wanted(m["title"], orig, **facts)
+    title, year = m["title"], m["year"]
+    credit = CREDIT_RE.search(title)
+    if credit:
+        title = title[:credit.start()]
+        made = re.search(r"\b((?:19|20)\d{2})\s*$", credit.group(0))
+        year = year or (int(made.group(1)) if made else None)
+    facts = {"year": year, "aired": aired, "doku": kind == "doku" or bool(m["is_doku"])}
+    movie = Wanted(title, orig, minutes=minutes, **facts)
+    show = Wanted(title, orig, episodes=kind == "serie", **facts)
     if kind == "film":
         return [("movie", movie)]
     if kind == "doku":
@@ -180,7 +196,8 @@ def _wanted(m) -> list[tuple[str, Wanted]]:
     out = [("tv", show)]
     if len(items) == 1:
         # single entry of a "named topic" - maybe actually a film ("Servus Eddie" / "Spätes Glück")
-        for title in dict.fromkeys((item["ep_title"] or item["title"], m["title"])):
+        ep = item["ep_title"] or item["title"]
+        for title in dict.fromkeys((ep, f"{m['title']} - {ep}", m["title"])):
             out.append(("movie", Wanted(title, orig, minutes=minutes, strict=True, **facts)))
     return out
 
@@ -197,10 +214,15 @@ def find_match(m) -> tuple[str | None, dict | None, float]:
     return best_type, best, best_score
 
 
+def _accepted(m, tmdb_type: str | None, score: float) -> bool:
+    kind = _list_kind(m)
+    return score >= (ACCEPT_DOKU_MOVIE if kind == "doku" and tmdb_type == "movie" else ACCEPT[kind])
+
+
 def match_media(m) -> str:
     kind = _list_kind(m)
     best_type, best, best_score = find_match(m)
-    if best and best_score >= ACCEPT[kind]:
+    if best and _accepted(m, best_type, best_score):
         apply_tmdb(m["id"], best_type, best["id"], "matched", round(best_score, 3))
         if kind == "serie":
             db.execute("UPDATE media SET kind=? WHERE id=?", ("film" if best_type == "movie" else "serie", m["id"]))
@@ -227,7 +249,7 @@ def recheck_media(m) -> str:
     """Check an automatic match made with older rules again: same | changed | flagged.
     Downloaded titles are only flagged, because a new match would rename files in the library."""
     best_type, best, score = find_match(m)
-    found = best is not None and score >= ACCEPT[_list_kind(m)]
+    found = best is not None and _accepted(m, best_type, score)
     if found and (best_type, best["id"]) == (m["tmdb_type"], m["tmdb_id"]):
         db.execute("UPDATE media SET match_version=?, match_score=? WHERE id=?",
                    (MATCHER_VERSION, round(score, 3), m["id"]))

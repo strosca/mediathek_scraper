@@ -35,7 +35,7 @@ def wrong_opera():
     """The state the old rules left behind."""
     mid = add_media("s:swr kultur musikmatinee", "serie", "SWR Kultur Musikmatinee", 2025,
                     items=(("SWR Junge Opernstars 2025 - Der Film", None, None),), duration=46 * 60)
-    db.execute("UPDATE items SET air_ts=? WHERE media_id=?", (MAR_2025, mid))
+    db.execute("UPDATE media SET latest_ts=? WHERE id=?", (MAR_2025, mid))
     db.execute("UPDATE media SET match_status='matched', tmdb_type='movie', tmdb_id=911430, tmdb_title='F1 - Der Film', "
                "original_title='F1', tmdb_year=2025, imdb_id='tt16311594', imdb_rating=7.6, imdb_votes=409701, "
                "rt_score=82, score=78 WHERE id=?", (mid,))
@@ -61,6 +61,14 @@ def wrong_opera():
     (Wanted("Goldfinger", year=1964, minutes=105),
      {"title": "James Bond 007 - Goldfinger", "release_date": "1964-09-17", "_runtime": 110}, True),
     (Wanted("F1 - Der Film", year=2025, minutes=150), F1 | {"_runtime": 156}, True),
+    (Wanted("Sabotage - Weiblicher Widerstand in Auschwitz", minutes=51, doku=True),
+     {"title": "Sabotage", "release_date": "1936-12-02", "_runtime": 76, "genre_ids": [80]}, False),
+    (Wanted("Che Guevara", minutes=49, doku=True), {"title": "Che Guevara - Der Körper und der Mythos",
+                                                    "release_date": "2007-01-01", "_runtime": 52, "genre_ids": [99]}, False),
+    # a feature film filed under a documentary topic
+    (Wanted("Creation Stories - Der Mann, der Oasis entdeckte", minutes=105, doku=True),
+     {"title": "Creation Stories - Der Mann, der Oasis entdeckte", "release_date": "2021-02-20", "_runtime": 105,
+      "genre_ids": [18]}, True),
     # a documentary cut down for TV
     (Wanted("Die Stille der Wale", year=2021, minutes=52, doku=True),
      {"title": "Die Stille der Wale", "release_date": "2021-03-01", "_runtime": 95, "genre_ids": [99]}, True),
@@ -69,8 +77,21 @@ def test_objections(w, cand, ok):
     assert (objection(w, cand) is None) is ok, objection(w, cand)
 
 
+@pytest.mark.parametrize("w,cand,ok", [
+    (Wanted("Dracula - Die wahre Geschichte der Vampire", doku=True),
+     {"name": "Dracula", "first_air_date": "2020-01-01", "genre_ids": [18]}, False),
+    (Wanted("Der Anschlag"), {"name": "11.22.63 - Der Anschlag", "first_air_date": "2016-02-15"}, False),
+    (Wanted("Ted Bundy"), {"name": "Ted Bundy: Selbstporträt eines Serienmörders", "first_air_date": "2019-01-24"}, False),
+    (Wanted("Blackwater", year=2023), {"name": "Blackwater - Im Schatten der Vergangenheit",
+                                       "first_air_date": "2023-10-01"}, True),
+    (Wanted("Tatort", year=2017), {"name": "Tatort", "first_air_date": "1970-11-29"}, True),
+])
+def test_objections_to_shows(w, cand, ok):
+    assert (objection(w, cand, tv=True) is None) is ok
+
+
 def test_same_title():
-    assert same_title("Der Medicus", "Medicus") == 1.0 and same_title("Keinohrhasen", "Kein Ohr Hasen") == 1.0
+    assert same_title("Der Medicus", "Medicus") == 0.98 and same_title("Keinohrhasen", "Kein Ohr Hasen") == 1.0
     assert same_title("Des Mörders Tochter", "Die Mörder Tochter") > 0.9
     for a, b in [("Tod in Bern", "Tod in Berlin"), ("Mord am See Teil 1", "Mord am See Teil 2"), ("Der Film", "Das Ende")]:
         assert same_title(a, b) == 0
@@ -166,3 +187,18 @@ def test_import_keeps_film_kind_until_more_episodes_arrive(clean_db):
     _import([one, two])
     m = db.query_one("SELECT kind, match_version FROM media")
     assert (m["kind"], m["match_version"]) == ("serie", 0)
+
+
+def test_3sat_credit_is_not_part_of_the_title(clean_db):
+    mid = add_media("m:x", "doku", "Safari - Dokumentarfilm von Ulrich Seidl, Österreich 2016")
+    kind, w = matcher._wanted(db.query_one("SELECT * FROM media WHERE id=?", (mid,)))[0]
+    assert (kind, w.title, w.year) == ("movie", "Safari", 2016)
+
+
+def test_same_title_beats_popular_film_that_contains_it(monkeypatch, clean_db):
+    films = {1: {"id": 1, "title": "Spy Kids - Alle Zeit der Welt", "release_date": "2011-08-18", "runtime": 89,
+                 "popularity": 40, "vote_count": 2000},
+             2: {"id": 2, "title": "Alle Zeit der Welt", "release_date": "2011-11-24", "runtime": 96}}
+    monkeypatch.setattr(apis, "tmdb_search", lambda *a: [dict(f) for f in films.values()])
+    monkeypatch.setattr(apis, "tmdb_details", lambda kind, i: films[i])
+    assert matcher.best_match("movie", Wanted("Alle Zeit der Welt", year=2011, minutes=88))[0]["id"] == 2

@@ -19,7 +19,7 @@ VARIANT_PRIO = {"": 0, "ut": 1, "ov": 2}
 PRUNE_AFTER_DAYS = 60
 PROBE_MIN_MINUTES = 70  # untyped entries at least this long are checked on TMDB
 # Bump when classify/collect changes, so the next start re-imports even if list and filter are unchanged.
-CLASSIFIER_VERSION = 3
+CLASSIFIER_VERSION = 4
 
 
 def quality_rank(c: Candidate) -> int:
@@ -158,15 +158,21 @@ def store(media: dict[str, dict]) -> dict:
         for mkey, m in media.items():
             items = m["items"]
             latest = max((c.entry.ts or 0 for c in m["cands"]), default=0) or None
-            row = conn.execute("SELECT id FROM media WHERE key=?", (mkey,)).fetchone()
+            row = conn.execute("SELECT id, match_status, tmdb_type FROM media WHERE key=?", (mkey,)).fetchone()
             if row:
                 media_id = row["id"]
+                kind = m["kind"]
+                if kind == "serie" and row["match_status"] == "matched" and row["tmdb_type"] == "movie":
+                    if len(items) == 1:
+                        kind = "film"  # single entry of a programme that turned out to be a film (matcher.match_media)
+                    else:  # more episodes by now, so it is a series after all: check the match again
+                        conn.execute("UPDATE media SET match_version=0 WHERE id=?", (media_id,))
                 conn.execute(
                     "UPDATE media SET title=?, kind=CASE WHEN match_status='manual' THEN kind ELSE ? END, "
                     "is_doku=?, year=COALESCE(?, year), mv_description=?, channels=?, last_seen=?, available=1, "
                     "latest_ts=?, search_text=? || ' ' || COALESCE(tmdb_title,'') || ' ' || COALESCE(original_title,'') "
                     "WHERE id=?",
-                    (m["name"], m["kind"], int(m["is_doku"]), m["year"], m["description"], m["channels"], now,
+                    (m["name"], kind, int(m["is_doku"]), m["year"], m["description"], m["channels"], now,
                      latest, norm(m["name"]), media_id))
                 stats["media_updated"] += 1
             else:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import db, settings
+from . import db, matcher, settings
 from .classify import norm
 
 SORTS = {
@@ -262,14 +262,27 @@ def probe_review(limit: int = 40) -> list:
         "ORDER BY cand_votes DESC LIMIT ?", (limit,))
 
 
+def match_review(limit: int = 100) -> dict:
+    """Matches the stricter rules object to: 'check' = downloaded, left alone; 'changed' = already corrected."""
+    def rows(flag):
+        return db.query("SELECT id, title, channels, tmdb_title, tmdb_year, match_note FROM media WHERE match_flag=? "
+                        "ORDER BY matched_at DESC, id LIMIT ?", (flag, limit))
+    counts = {r["match_flag"]: r["c"] for r in db.query(
+        "SELECT match_flag, COUNT(*) c FROM media WHERE match_flag IS NOT NULL GROUP BY match_flag")}
+    return {"check": rows("check"), "changed": rows("changed"), "n_check": counts.get("check", 0),
+            "n_changed": counts.get("changed", 0)}
+
+
 def overview() -> dict:
     """Everything the background jobs work on, for the status section in the settings."""
     m = db.query_one(
         "SELECT COUNT(*) total, SUM(match_status IN ('matched','manual') AND tmdb_id IS NOT NULL) matched, "
         "SUM(match_status='pending') pending, SUM(match_status='unmatched') unmatched, "
         "SUM(match_status='error') errors, SUM(imdb_id IS NOT NULL) with_imdb, "
+        "SUM(match_status='matched' AND tmdb_id IS NOT NULL AND match_version < ?) recheck, "
         "SUM(imdb_rating IS NOT NULL) imdb_rated, SUM(rt_score IS NOT NULL) rt_known, "
-        "SUM(imdb_id IS NOT NULL AND ratings_at IS NULL) omdb_queue FROM media WHERE available=1")
+        "SUM(imdb_id IS NOT NULL AND ratings_at IS NULL) omdb_queue FROM media WHERE available=1",
+        (matcher.MATCHER_VERSION,))
     p = db.query_one("SELECT COUNT(*) total, SUM(status='pending') pending, SUM(status='film') found, "
                      "SUM(status='no') rejected FROM probes")
     d = db.query_one("SELECT SUM(status='running') running, SUM(status='queued') queued, "

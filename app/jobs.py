@@ -41,7 +41,8 @@ class Job:
 # readable job results ("media_updated: 21147, items: 54991, …" -> "21.147 Titel · 54.991 Einträge · …")
 LABELS = {"media_updated": "Titel", "items": "Einträge", "media_new": "neue Titel", "items_new": "neue Einträge",
           "matched": "zugeordnet", "unmatched": "ohne Treffer", "errors": "Fehler", "ratings": "Wertungen",
-          "probes_checked": "Filmsuche geprüft", "probes_found": "Filme gefunden", "skipped": "übersprungen"}
+          "probes_checked": "Filmsuche geprüft", "probes_found": "Filme gefunden", "skipped": "übersprungen",
+          "rechecked": "Zuordnungen geprüft", "corrected": "korrigiert", "flagged": "bitte prüfen"}
 
 
 def _num(v) -> str:

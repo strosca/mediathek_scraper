@@ -380,6 +380,12 @@ def match_set(request: Request, media_id: int, tmdb_type: str = Form(...), tmdb_
     return RedirectResponse(f"/title/{media_id}", status_code=303)
 
 
+@router.post("/title/{media_id}/match/confirm", response_class=HTMLResponse)
+def match_confirm(request: Request, media_id: int):
+    matcher.confirm_match(media_id)
+    return render(request, "partials/jobs.html", _jobs_ctx())
+
+
 @router.post("/title/{media_id}/match/clear")
 def match_clear(request: Request, media_id: int):
     matcher.clear_match(media_id)
@@ -619,7 +625,7 @@ def set_password(request: Request, password: str = Form(""), password2: str = Fo
 
 def _jobs_ctx() -> dict:
     return {"jobs": list(jobs.JOBS.values()), "ov": catalog.overview(), "usage": apis.usage(),
-            "review": catalog.probe_review(),
+            "review": catalog.probe_review(), "match_review": catalog.match_review(),
             "imdb": imdb.info(), "tmdb_ok": apis.tmdb_configured(), "omdb_ok": apis.omdb_configured(),
             "omdb_limit": int(settings.get("omdb_daily_limit"))}
 

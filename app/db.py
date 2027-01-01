@@ -245,6 +245,9 @@ MIGRATIONS = [
     ("items", "tracks_checked_at", "INTEGER"),
     ("items", "autodl_skip", "INTEGER NOT NULL DEFAULT 0"),  # failed repeatedly: never queued automatically again
     ("items", "deleted_at", "INTEGER"),                 # deleted by the user (app.deletion): not queued automatically
+    ("media", "match_version", "INTEGER NOT NULL DEFAULT 0"),  # matcher.MATCHER_VERSION the match was made with
+    ("media", "match_flag", "TEXT"),                    # recheck result: changed | check (downloaded, not touched)
+    ("media", "match_note", "TEXT"),                    # why, and what the match was before
     ("media", "deleted_at", "INTEGER"),                 # whole title deleted: neither are its new episodes
 ]
 

@@ -77,7 +77,8 @@ KINO_RE = re.compile(r"\b(?:spielfilm|kinofilm)\b", re.I)
 
 # --- type hints --------------------------------------------------------------------------
 FILM_DESC_RE = re.compile(
-    r"^\s*(?:\w+\s){0,2}?(?:Spielfilm|Fernsehfilm|Kinofilm|Film|Komödie|Tragikomödie|Drama|Thriller|"
+    # "Der Film über SWR Junge Opernstars 2025" is a documentary about 2025, not a film from 2025
+    r"^\s*(?:\w+\s){0,2}?(?:Spielfilm|Fernsehfilm|Kinofilm|Film(?!\s+(?:über|zeigt|begleitet|porträtiert|dokumentiert)\b)|Komödie|Tragikomödie|Drama|Thriller|"
     r"Krimi|Kriminalfilm|Animationsfilm|Zeichentrickfilm|Liebesfilm|Western|Abenteuerfilm|Actionfilm|"
     r"Horrorfilm|Fantasyfilm|Science-Fiction-Film|Musikfilm|Familienfilm|Heimatfilm|Märchenfilm|"
     r"Kinderfilm|Jugendfilm|Historienfilm|Mystery-?Thriller|Psychothriller|Liebeskomödie|Romanze)"
@@ -92,7 +93,8 @@ DOC_TOPIC_RE = re.compile(
     r"\bnatur\b|geschichte|wissen|planet|history|zdfinfo|37 grad|wildnis|tiere|sterne|"
     r"die story|exclusiv im ersten|weltspiegel|\bwild\b|entdeck", re.I)
 DOC_DESC_RE = re.compile(r"^\s*(?:\w+\s)?(?:Dokumentation|Dokumentarfilm|Doku|Dokureihe|Dokuserie|"
-                         r"Reportage|Naturdokumentation|Dokudrama)\b", re.I)
+                         r"Reportage|Naturdokumentation|Dokudrama|"
+                         r"Film\s+(?:über|begleitet|porträtiert|dokumentiert))\b", re.I)
 # collection topics: the series name is not the topic but must come from the title
 CONTAINER_RE = re.compile(
     r"\bfilm|filme|kino|serien|doku|dokumentation|dokumentar|reportage|fernsehfilm|spielfilm|"

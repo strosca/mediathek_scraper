@@ -10,7 +10,7 @@
   <div class="act">
     <div class="act-head"><strong>Abgleich mit TMDB</strong><span>{{ n(mt.total - mt.pending) }} / {{ n(mt.total) }}</span></div>
     {{ bar(mt.total - mt.pending, mt.total) }}
-    <small>{{ n(mt.matched) }} zugeordnet · {{ n(mt.unmatched) }} ohne sicheren Treffer{% if mt.errors %} · <span class="t-err">{{ mt.errors }} Fehler</span>{% endif %}{% if mt.pending %} · {{ n(mt.pending) }} offen{% endif %}</small>
+    <small>{{ n(mt.matched) }} zugeordnet · {{ n(mt.unmatched) }} ohne sicheren Treffer{% if mt.errors %} · <span class="t-err">{{ mt.errors }} Fehler</span>{% endif %}{% if mt.pending %} · {{ n(mt.pending) }} offen{% endif %}{% if mt.recheck %} · {{ n(mt.recheck) }} werden noch einmal geprüft{% endif %}</small>
   </div>
   <div class="act">
     <div class="act-head"><strong>Filmsuche (Titel ohne Typ-Hinweis)</strong><span>{{ n(pr.total - pr.pending) }} / {{ n(pr.total) }}</span></div>
@@ -38,6 +38,40 @@
   </div>
 </div>
 
+{%- if match_review.check %}
+<details class="probe-review" open>
+  <summary>Zuordnung vermutlich falsch ({{ n(match_review.n_check) }}) – bitte kurz prüfen</summary>
+  <p class="small muted">Diese Titel sind schon geladen und wurden deshalb nicht geändert, denn eine neue Zuordnung benennt die Dateien in Plex um. Über den Titel kannst du den richtigen Treffer wählen.</p>
+  <ul class="review-list">
+    {%- for r in match_review.check %}
+    <li>
+      <div>
+        <strong><a href="/title/{{ r.id }}">{{ r.title }}</a></strong> <small>{{ r.channels }}</small>
+        <small>Zugeordnet: {{ r.tmdb_title }}{% if r.tmdb_year %} ({{ r.tmdb_year }}){% endif %}</small>
+        <small class="t-err">{{ r.match_note }}</small>
+      </div>
+      <button class="btn btn-ghost btn-sm" hx-post="/title/{{ r.id }}/match/confirm" hx-target="#jobs">Passt so</button>
+    </li>
+    {%- endfor %}
+  </ul>
+</details>
+{%- endif %}
+{%- if match_review.changed %}
+<details class="probe-review" data-keep="match-changed">
+  <summary>Korrigierte Zuordnungen ({{ n(match_review.n_changed) }})</summary>
+  <ul class="review-list">
+    {%- for r in match_review.changed %}
+    <li>
+      <div>
+        <strong><a href="/title/{{ r.id }}">{{ r.title }}</a></strong> <small>{{ r.channels }}</small>
+        <small>Jetzt: {% if r.tmdb_title %}{{ r.tmdb_title }}{% if r.tmdb_year %} ({{ r.tmdb_year }}){% endif %}{% else %}ohne Treffer{% endif %}</small>
+        <small>{{ r.match_note }}</small>
+      </div>
+    </li>
+    {%- endfor %}
+  </ul>
+</details>
+{%- endif %}
 {%- if review %}
 <details class="probe-review" open>
   <summary>Abgelehnt, aber bei TMDB ein bekannter Film ({{ review|length }}) – bitte kurz prüfen</summary>

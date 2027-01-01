@@ -36,6 +36,7 @@ FastAPI (uvicorn, ein Prozess)
 | `app/classify.py` | Heuristik Film/Doku/Serie, Staffel/Folge aus dem Titel, AD/DGS/Trailer entfernen |
 | `app/importer.py` | Duplikate (Sender, Qualitäten, OV) zusammenführen, in SQLite schreiben |
 | `app/matcher.py`, `app/apis.py` | TMDB/OMDb mit Cache und Tageslimit, Score-Berechnung, manuelle Korrektur |
+| `app/plausible.py` | Prüft, ob ein TMDB-Treffer wirklich der Titel aus der Filmliste ist |
 | `app/expiry.py` | Ablaufdaten von den Sender-Seiten/APIs |
 | `app/downloader.py`, `app/naming.py`, `app/subtitles.py` | Queue, HTTP/ffmpeg, Plex-Namen, TTML/VTT → SRT |
 | `app/deletion.py` | Geladene Filme, Serien und Folgen von der Platte löschen |
@@ -71,6 +72,17 @@ Einträgen, deren Seite nicht mehr existiert (häufig bei alten 3sat-Links), ble
   Import danach in den Katalog. Der erste Durchlauf prüft ≈ 6 000 Titel und dauert etwa eine Stunde.
 - Episoden: `(S01/E05)`, `Staffel 2, Folge 4`, `(3/6)`, `Folge 12`, `Donna Leon (11) – Titel`; ohne Nummer werden
   Folgen über ihren Titel gegen die TMDB-Episodenliste abgeglichen
+
+### Schutz vor falschen Zuordnungen
+
+Ein ähnlicher Titel reicht nicht (`app/plausible.py`). Ein TMDB-Treffer wird verworfen, wenn die Laufzeit oder das Jahr
+nicht passt, die Sendung lange vor dem Kinostart lief oder TMDB zu einer Doku einen Spielfilm führt. Titelteile wie
+"Der Film" oder "Teil 2" zählen nicht als Übereinstimmung.
+
+Ändern sich die Regeln (`MATCHER_VERSION` in `app/matcher.py`), werden alle automatischen Zuordnungen im Hintergrund
+einmal neu geprüft. Falsche werden ersetzt oder entfernt und unter Einstellungen als "Korrigierte Zuordnungen"
+aufgelistet. Schon geladene Titel werden nur gemeldet, weil eine neue Zuordnung die Dateien in Plex umbenennt.
+Zuordnungen von Hand bleiben immer unverändert.
 
 ## Installation auf Debian 12/13
 
